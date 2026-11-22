@@ -383,7 +383,7 @@ function preview(r) {
 
 /* ---------- состояние ---------- */
 let me = null, staff = [], all = [], sel = null, view = 'chats', filt = 'new', q = '', infoOpen = false;
-const TERMS_DEF = { pickup_only: true, ready_near: 'Можно забрать на следующий рабочий день с 12:00', ready_far: 'Привезём со склада в другом городе: {d} дн.', pickup_note: 'Самовывоз из офиса в Алматы — бесплатно. Когда заказ будет готов, пришлём уведомление в приложении. Пожалуйста, не приезжайте раньше.', courier_note: 'Курьер по Алматы — по тарифу Яндекс Доставки, в другой город — транспортной компанией, оплачивается отдельно.', hours: 'Пн–Сб: 9:00–17:00 · Вс — выходной', hours_note: 'Отвечаем в рабочее время в течение 15 минут. Ночью и в выходной ответим утром.', address: '' };
+const TERMS_DEF = { pickup_only: true, ready_near: 'Можно забрать на следующий рабочий день с 12:00', ready_far: 'Привезём со склада в другом городе: {d} дн.', pickup_note: 'Самовывоз из офиса в Алматы — бесплатно. Когда заказ будет готов, пришлём уведомление в приложении. Пожалуйста, не приезжайте раньше.', courier_note: 'Курьер по Алматы — по тарифу Яндекс Доставки, в другой город — транспортной компанией, оплачивается отдельно.', hours: 'Пн–Сб: 9:00–17:00 · Вс — выходной', hours_note: 'Отвечаем в рабочее время в течение 15 минут. Ночью и в выходной ответим утром.', address: 'ул. Жандосова, 4В', cutoff_hour: 13, lag_days: { almaty: 1, carcity: 1, other: 1 }, closed_days: [0], stale_min: 60 };
 let rates = { cny: 71 }, templates = [], contacts = {}, tariffs = {}, reminders = {}, catalogCfg = {}, terms = {};
 const sugCache = {}; // id -> { at, text, loading }
 const DEF_TPL = ['Здравствуйте! Заявку получили, уже ищем варианты у поставщиков в Китае.', 'Отправили вам варианты — посмотрите и выберите подходящий.', 'Цена указана с доставкой до нашего склада в Алматы. Точную стоимость доставки назовём после взвешивания на складе.', 'Оплатить можно через Kaspi по номеру +7 708 255 11 70. После оплаты пришлите, пожалуйста, чек сюда.', 'Товар выкуплен и едет на наш склад в Китае.', 'Спасибо за заказ! Если появятся вопросы — пишите сюда.'];
@@ -863,6 +863,7 @@ function renderInfo() {
     !v._order && r.status === 'delivery' && r.chosenVariant != null && (r.kp?.variants || []).length > 1 ? h('div', { class: 'zh', style: 'background:var(--grnBg);color:var(--grnT)' }, h('b', { text: 'Клиент выбрал вариант ' + (r.chosenVariant + 1) + (r.kp.variants[r.chosenVariant]?.name ? ': ' + r.kp.variants[r.chosenVariant].name : '') }), h('span', { text: 'Посчитайте доставку для него: КП → «Только доставка». После отправки у клиента появится «Оформить».' })) : null,
     !v._order && r.approvalPick && r.status === 'approval' ? h('div', { class: 'zh', style: 'background:var(--grnBg);color:var(--grnT)', text: 'Клиент выбрал для КП: ' + r.approvalPick }) : null,
     !v._order && r.service !== 'support' && r.service !== 'translate' ? zhBox(r) : null,
+    r.service === 'stock' ? stockOrderBox(r) : null,
     !v._order && ['purchase', 'buyout'].includes(r.service || 'purchase') ? stockBox(r) : null,
     !v._order && ['purchase', 'buyout'].includes(r.service || 'purchase') ? cbBox(r) : null,
     f('Получение', r.delivery ? (r.delivery.method === 'door' ? 'Доставка: ' + (r.delivery.city || '') + (r.delivery.address ? ', ' + r.delivery.address : '') : 'Самовывоз из Алматы') : ''),
@@ -895,6 +896,67 @@ function zhBox(r) {
         } catch { toast('Не получилось перевести. Попробуйте ещё раз'); btn.disabled = false; btn.textContent = 'Перевести на китайский'; }
       } }, r.zh ? 'Перевести заново' : 'Перевести на китайский'),
       r.zh ? h('button', { class: 'pillb', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(r.zh); toast('Скопировано'); } catch { toast('Не получилось скопировать'); } } }, 'Скопировать') : null));
+}
+/* ===================== Заказ «в наличии» (из корзины приложения): позиции, пришло/нет, счёт, оплата, выдача ===================== */
+const STOCK_LBL = { new: 'Ждёт подтверждения', confirmed: 'Счёт отправлен · ждём оплату', paid: 'Оплачен · собираем', ready: 'Собран · можно забирать', done: 'Выдан', cancel: 'Отменён' };
+function stockOrderBox(r) {
+  const items = (r.items || []).map((x) => ({ ...x })); const st = r.stockStage || 'new';
+  const money0 = (n) => money(num(n));
+  const save = async (patch, item) => push(r, item || null, patch);
+  const list = h('div', { style: 'display:flex;flex-direction:column;gap:6px' });
+  const draw = () => {
+    list.replaceChildren();
+    items.forEach((l, i) => {
+      const cb = h('input', { type: 'checkbox', checked: !!l.arrived, 'aria-label': 'Пришла: ' + l.title });
+      cb.addEventListener('change', async () => {
+        items[i].arrived = cb.checked;
+        const all = items.every((x) => x.arrived);
+        const patch = { items };
+        let item = null;
+        if (all && st !== 'ready' && st !== 'done') {
+          patch.stockStage = 'ready'; patch.stage = 'almaty';   // клиенту уйдёт пуш «Товар на складе»
+          item = { from: 'manager', text: 'Заказ собран — можно забирать' + (TERMS_DEF && (terms.address || TERMS_DEF.address) ? ': склад в Алматы, ' + (terms.address || TERMS_DEF.address) : ' на складе в Алматы') + '. ' + (terms.hours || TERMS_DEF.hours), at: Date.now() };
+        }
+        await save(patch, item);
+      });
+      const look = h('div', { style: 'font-size:12px;color:var(--mut)' });
+      const btn = h('button', { class: 'pillb', type: 'button', style: 'height:28px;font-size:12px', onclick: async () => {
+        look.textContent = 'Ищем у Шате-М…';
+        const { data, error } = await SB.functions.invoke('stock', { body: { q: l.code } });
+        if (error || data?.error) { look.textContent = 'Ошибка: ' + (data?.error || error?.message || ''); return; }
+        const m = (data.items || []).filter((o) => String(o.code).replace(/\W/g, '').toUpperCase() === String(l.code).replace(/\W/g, '').toUpperCase());
+        look.textContent = m.length ? m.slice(0, 4).map((o) => o.brand + ' · ' + o.city + ' · ' + (o.qty ?? '?') + ' шт · закупка ' + money(o.price) + (o.days != null ? ' · ' + stDays(o.days) : '')).join('\n') : 'Сейчас у Шате-М не нашли этот артикул в наличии';
+        look.style.whiteSpace = 'pre-wrap';
+      } }, 'Шате-М: закупка');
+      list.append(h('div', { style: 'display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line, #2a3532);border-radius:12px;padding:8px 10px' },
+        h('label', { style: 'display:flex;align-items:center;gap:6px;padding-top:2px' }, cb, h('small', { text: 'пришла' })),
+        h('span', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:3px' },
+          h('b', { text: l.title + (l.qty > 1 ? ' × ' + l.qty : '') }), h('small', { style: 'color:var(--mut)', text: l.brand + ' ' + l.code + (l.name ? ' · ' + l.name : '') }),
+          h('small', { text: 'Клиенту: ' + money0(l.price * l.qty) + ' · ждём ' + (l.ready || '—') }), look),
+        btn));
+    });
+  };
+  draw();
+  const dl = r.delivery || {};
+  const way = dl.method === 'yandex' ? 'Яндекс по Алматы: ' + (dl.address || '') : dl.method === 'city' ? 'Межгород: ' + (dl.city || '') + ', ' + (dl.address || '') : 'Самовывоз со склада';
+  const pay = h('input', { class: 'inp', placeholder: 'Ссылка на оплату Kaspi или реквизиты', value: '' });
+  const acts = h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' });
+  if (st === 'new') acts.append(h('button', { class: 'pillb a', type: 'button', onclick: async () => {
+    const t = pay.value.trim(); if (!t) { toast('Вставьте ссылку на оплату или реквизиты'); return; }
+    await save({ stockStage: 'confirmed', status: 'work', payInfo: t }, { from: 'manager', text: 'Наличие подтвердили. Счёт на оплату: ' + money0(r.total) + (dl.method && dl.method !== 'pickup' ? ' (доставку посчитаем отдельно)' : '') + '\n' + t, at: Date.now() });
+    toast('Счёт отправлен клиенту');
+  } }, 'Подтвердить и отправить счёт'));
+  if (st === 'new' || st === 'confirmed') acts.append(h('button', { class: 'pillb', type: 'button', onclick: async () => { await save({ stockStage: 'paid', status: 'work' }, { from: 'manager', text: 'Оплату получили, спасибо! Соберём заказ и сообщим, когда можно забирать.', at: Date.now() }); toast('Отмечено: оплачено'); } }, 'Оплачено'));
+  if (st === 'ready') acts.append(h('button', { class: 'pillb a', type: 'button', onclick: async () => { await save({ stockStage: 'done', status: 'done', stage: 'delivered' }, { from: 'manager', text: 'Заказ выдан. Спасибо, что выбрали Закупщик!', at: Date.now() }); toast('Заказ выдан'); } }, 'Выдан клиенту'));
+  if (st !== 'done' && st !== 'cancel') acts.append(h('button', { class: 'pillb', type: 'button', style: 'color:var(--redT)', onclick: async () => { if (!confirm('Отменить заказ?')) return; await save({ stockStage: 'cancel', status: 'declined' }, { from: 'manager', text: 'Заказ отменён. Если есть вопросы — напишите здесь.', at: Date.now() }); } }, 'Отменить'));
+  return h('div', { class: 'zh', style: 'display:flex;flex-direction:column;gap:8px;white-space:normal' },
+    h('b', { text: '🛒 Заказ «в наличии» · ' + (STOCK_LBL[st] || st) }),
+    h('small', { style: 'color:var(--mut)', text: (r.car || '') + (r.carVin ? ' · VIN ' + r.carVin : '') + ' · ' + way + ' · забрать ' + (r.readyDate || '—') }),
+    list,
+    h('div', { style: 'display:flex;justify-content:space-between' }, h('b', { text: 'Итого клиенту' }), h('b', { text: money0(r.total) })),
+    st === 'new' ? h('label', { class: 'lab' }, 'Счёт на оплату (уйдёт клиенту в чат)', pay) : null,
+    acts,
+    h('small', { style: 'color:var(--mut)', text: 'Отмечайте «пришла» по каждой детали. Когда придут все — клиенту уйдёт уведомление «Заказ собран, можно забирать».' }));
 }
 /* ===================== Наличие в Казахстане: артикул → склады Шате-М (функция stock) ===================== */
 const ST = {};   // результаты по заявке
@@ -1469,12 +1531,20 @@ function renderSettings() {
       const ta = (v, rows) => h('textarea', { class: 'inp', rows: rows || 2, style: 'resize:vertical;min-height:0;padding-top:10px' }, v || '');
       const f = { ready_near: ta(t.ready_near), ready_far: ta(t.ready_far), pickup_note: ta(t.pickup_note, 3), courier_note: ta(t.courier_note), hours: h('input', { class: 'inp', value: t.hours }), hours_note: ta(t.hours_note), address: ta(t.address) };
       const po = h('input', { type: 'checkbox', checked: t.pickup_only !== false });
+      const nIn = (v, w) => { const x = h('input', { class: 'inp', value: v ?? '', inputmode: 'numeric' }); x.style.width = (w || 80) + 'px'; return x; };
+      const lg = t.lag_days || {}; const cut = nIn(t.cutoff_hour ?? 13), la = nIn(lg.almaty ?? 1), lc = nIn(lg.carcity ?? 1), lo = nIn(lg.other ?? 1), stl = nIn(t.stale_min ?? 60);
+      const sun = h('input', { type: 'checkbox', checked: (t.closed_days || [0]).includes(0) });
       return card('Условия получения (видит клиент)', 'Меняются сразу, без обновления приложения. В «Срок у дальнего склада» можно вставить {d} — число дней.',
         [h('label', { class: 'lab', style: 'flex-direction:row;align-items:center;gap:8px' }, po, 'Каталог: только самовывоз (курьера не предлагать)'),
           h('label', { class: 'lab' }, 'Когда можно забрать (склад Алматы)', f.ready_near), h('label', { class: 'lab' }, 'Срок у дальнего склада', f.ready_far),
           h('label', { class: 'lab' }, 'Самовывоз — пояснение', f.pickup_note), h('label', { class: 'lab' }, 'Курьер / другой город', f.courier_note),
+          h('b', { style: 'margin-top:6px', text: 'Дата «можно забрать» (каталог «в наличии»)' }),
+          h('small', { style: 'color:var(--mut)', text: 'Дата поставки Шате-М + дни ниже. Заказ после часа отсечки — ещё +1 день. Выходной день пропускается.' }),
+          h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:end' }, h('label', { class: 'lab' }, 'Отсечка, час', cut), h('label', { class: 'lab' }, '+дней: склад «Алматы»', la), h('label', { class: 'lab' }, '+дней: Car City', lc), h('label', { class: 'lab' }, '+дней: другие города', lo)),
+          h('label', { class: 'lab', style: 'flex-direction:row;align-items:center;gap:8px' }, sun, 'Воскресенье — выходной'),
+          h('label', { class: 'lab' }, 'Через сколько минут предлагать «Проверить наличие и цену»', stl),
           h('label', { class: 'lab' }, 'Часы работы', f.hours), h('label', { class: 'lab' }, 'Про ответы', f.hours_note), h('label', { class: 'lab' }, 'Адрес самовывоза', f.address)], async () => {
-          const val = { pickup_only: po.checked, updatedAt: Date.now() }; for (const k in f) val[k] = f[k].value.trim();
+          const val = { pickup_only: po.checked, cutoff_hour: Math.min(23, Math.max(0, Math.round(num(cut.value)))), lag_days: { almaty: Math.round(num(la.value)), carcity: Math.round(num(lc.value)), other: Math.round(num(lo.value)) }, closed_days: sun.checked ? [0] : [], stale_min: Math.max(5, Math.round(num(stl.value) || 60)), updatedAt: Date.now() }; for (const k in f) val[k] = f[k].value.trim();
           if (await saveSetting('terms', val)) { terms = val; toast('Условия сохранены — клиенты увидят их сразу'); }
         });
     })(),
