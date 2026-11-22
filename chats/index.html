@@ -383,7 +383,8 @@ function preview(r) {
 
 /* ---------- состояние ---------- */
 let me = null, staff = [], all = [], sel = null, view = 'chats', filt = 'new', q = '', infoOpen = false;
-let rates = { cny: 71 }, templates = [], contacts = {}, tariffs = {}, reminders = {}, catalogCfg = {};
+const TERMS_DEF = { pickup_only: true, ready_near: 'Можно забрать на следующий рабочий день с 12:00', ready_far: 'Привезём со склада в другом городе: {d} дн.', pickup_note: 'Самовывоз из офиса в Алматы — бесплатно. Когда заказ будет готов, пришлём уведомление в приложении. Пожалуйста, не приезжайте раньше.', courier_note: 'Курьер по Алматы — по тарифу Яндекс Доставки, в другой город — транспортной компанией, оплачивается отдельно.', hours: 'Пн–Сб: 9:00–17:00 · Вс — выходной', hours_note: 'Отвечаем в рабочее время в течение 15 минут. Ночью и в выходной ответим утром.', address: '' };
+let rates = { cny: 71 }, templates = [], contacts = {}, tariffs = {}, reminders = {}, catalogCfg = {}, terms = {};
 const sugCache = {}; // id -> { at, text, loading }
 const DEF_TPL = ['Здравствуйте! Заявку получили, уже ищем варианты у поставщиков в Китае.', 'Отправили вам варианты — посмотрите и выберите подходящий.', 'Цена указана с доставкой до нашего склада в Алматы. Точную стоимость доставки назовём после взвешивания на складе.', 'Оплатить можно через Kaspi по номеру +7 708 255 11 70. После оплаты пришлите, пожалуйста, чек сюда.', 'Товар выкуплен и едет на наш склад в Китае.', 'Спасибо за заказ! Если появятся вопросы — пишите сюда.'];
 const rowToReq = (row) => ({ ...(row.doc || {}), id: row.id, num: row.num, ownerId: row.owner_id, status: row.status, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) });
@@ -441,10 +442,10 @@ async function loadOne(id) {
 async function start() {
   const [{ data: st }, { data: set }] = await Promise.all([
     SB.from('profiles').select('id,first_name,last_name,role').in('role', ['manager', 'admin']),
-    SB.from('settings').select('key,value').in('key', ['rates', 'templates', 'contacts', 'tariffs', 'reminders']),
+    SB.from('settings').select('key,value').in('key', ['rates', 'templates', 'contacts', 'tariffs', 'reminders', 'terms']),
   ]);
   staff = (st || []).map((p) => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(' ') || 'Менеджер' }));
-  for (const s of set || []) { if (s.key === 'rates') rates = s.value || rates; if (s.key === 'templates') templates = s.value?.list || []; if (s.key === 'contacts') contacts = s.value || {}; if (s.key === 'tariffs') tariffs = s.value || {}; if (s.key === 'reminders') reminders = s.value || {}; if (s.key === 'catalog') catalogCfg = s.value || {}; }
+  for (const s of set || []) { if (s.key === 'rates') rates = s.value || rates; if (s.key === 'templates') templates = s.value?.list || []; if (s.key === 'contacts') contacts = s.value || {}; if (s.key === 'tariffs') tariffs = s.value || {}; if (s.key === 'reminders') reminders = s.value || {}; if (s.key === 'catalog') catalogCfg = s.value || {}; if (s.key === 'terms') terms = s.value || {}; }
   if (!templates.length) templates = DEF_TPL;
   await loadAll();
   SB.channel('m-requests').on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (p) => { const id = p.new?.id || p.old?.id; if (id) loadOne(id); }).subscribe();
@@ -1409,7 +1410,9 @@ function staffCard() {
   load();
   return box;
 }
+async function loadCatalogCfg() { const { data } = await SB.from('app_settings').select('value').eq('key', 'catalog').maybeSingle(); if (data) catalogCfg = data.value || {}; }
 function renderSettings() {
+  if (!renderSettings._c) { renderSettings._c = 1; loadCatalogCfg().then(() => { if ($('#settings')) renderSettings(); }); }
   $('#list').hidden = true; $('#info').hidden = true;
   const inp = (val, ph, mode) => h('input', { class: 'inp', value: val ?? '', placeholder: ph || '', inputmode: mode || null });
   const cny = inp(rates?.cny, '71', 'decimal'), ph = inp(contacts?.phone, '+7 7__ ___ __ __', 'tel'), wa = inp(contacts?.whatsapp, '+7 7__ ___ __ __', 'tel');
@@ -1435,14 +1438,40 @@ function renderSettings() {
       if (await saveSetting('tariffs', t)) { tariffs = t; toast('Тарифы сохранены'); }
     }),
     !adm ? null : (() => {
-      const TO = ['oil_filter', 'air_filter', 'cabin_filter', 'fuel_filter', 'pads_front', 'pads_rear', 'spark_plug'];
-      const mg = catalogCfg.markup_by_group || {};
-      const mDef = inp(catalogCfg.markup ?? 15, '15', 'decimal'), mTo = inp(mg.oil_filter ?? 4, '4', 'decimal'), ttl = inp(catalogCfg.ttl_min ?? 30, '30', 'numeric');
-      return card('Каталог «Подходит к вашей машине»', 'Цена клиенту = закупка Шате-М + наценка. «Расходники ТО»: фильтры (масляный, воздушный, салона, топливный), колодки, свечи. Остальное (диски, амортизаторы, стойки, ремни) — общая наценка.',
-        [h('div', { class: 'g3' }, h('label', { class: 'lab' }, 'Расходники ТО, %', mTo), h('label', { class: 'lab' }, 'Остальное, %', mDef), h('label', { class: 'lab' }, 'Проверять наличие раз в, мин', ttl))], async () => {
-          const to = num(mTo.value), d = num(mDef.value), t = Math.max(5, Math.round(num(ttl.value) || 30));
-          const val = { markup: d, ttl_min: t, markup_by_group: Object.fromEntries(TO.map((g) => [g, to])), updatedAt: Date.now() };
-          if (await saveSetting('catalog', val)) { catalogCfg = val; toast('Наценки каталога сохранены: ТО +' + to + '%, остальное +' + d + '%'); }
+      const GR = [['oil_filter', 'Фильтр масляный', 1], ['air_filter', 'Фильтр воздушный', 1], ['cabin_filter', 'Фильтр салона', 1], ['fuel_filter', 'Фильтр топливный', 1], ['pads_front', 'Колодки передние', 1], ['pads_rear', 'Колодки задние', 1], ['spark_plug', 'Свечи зажигания', 1],
+        ['discs_front', 'Диски тормозные', 0], ['belt', 'Ремень приводной', 0], ['stab_link', 'Стойки стабилизатора', 0], ['shock_front', 'Амортизаторы', 0]];
+      const cg = catalogCfg.groups || {}, mg = catalogCfg.markup_by_group || {};
+      const ttl = inp(catalogCfg.ttl_min ?? 30, '30', 'numeric');
+      const rows = GR.map(([k, t, to]) => {
+        const c = cg[k] || {};
+        const r = { k, home: h('input', { type: 'checkbox', checked: c.home !== false, 'aria-label': t + ': на главной' }), show: h('input', { type: 'checkbox', checked: c.show !== false, 'aria-label': t + ': в каталоге' }),
+          mk: inp(c.markup ?? mg[k] ?? (to ? 4 : (catalogCfg.markup ?? 15)), '%', 'decimal'), min: inp(c.min ?? 0, '0', 'numeric') };
+        r.mk.style.width = '70px'; r.min.style.width = '90px';
+        r.el = h('div', { style: 'display:grid;grid-template-columns:1fr 54px 54px 76px 96px;gap:6px;align-items:center' }, h('span', { text: t }), r.home, r.show, r.mk, r.min);
+        return r;
+      });
+      return card('Каталог «Подходит к вашей машине»', 'Цена клиенту = закупка Шате-М + наценка, но не меньше «минимума» в тенге. «На главной» — показывать в блоке на главном экране. «В каталоге» — показывать вообще.',
+        [h('div', { style: 'display:grid;grid-template-columns:1fr 54px 54px 76px 96px;gap:6px;font-size:12px;color:var(--mut)' }, h('span', { text: 'Группа' }), h('span', { text: 'Главная' }), h('span', { text: 'Каталог' }), h('span', { text: 'Наценка %' }), h('span', { text: 'Минимум ₸' })),
+          ...rows.map((r) => r.el), h('label', { class: 'lab' }, 'Проверять наличие раз в, мин', ttl)], async () => {
+          const groups = Object.fromEntries(rows.map((r) => [r.k, { home: r.home.checked, show: r.show.checked, markup: num(r.mk.value), min: Math.round(num(r.min.value)) }]));
+          const val = { ...catalogCfg, groups, ttl_min: Math.max(5, Math.round(num(ttl.value) || 30)), updatedAt: Date.now() };
+          delete val.markup_by_group;
+          const { error } = await SB.from('app_settings').update({ value: val, updated_at: new Date().toISOString() }).eq('key', 'catalog');
+          if (error) toast('Не сохранилось: ' + error.message); else { catalogCfg = val; toast('Настройки каталога сохранены'); }
+        });
+    })(),
+    !adm ? null : (() => {
+      const D = TERMS_DEF; const t = { ...D, ...terms };
+      const ta = (v, rows) => h('textarea', { class: 'inp', rows: rows || 2, style: 'resize:vertical;min-height:0;padding-top:10px' }, v || '');
+      const f = { ready_near: ta(t.ready_near), ready_far: ta(t.ready_far), pickup_note: ta(t.pickup_note, 3), courier_note: ta(t.courier_note), hours: h('input', { class: 'inp', value: t.hours }), hours_note: ta(t.hours_note), address: ta(t.address) };
+      const po = h('input', { type: 'checkbox', checked: t.pickup_only !== false });
+      return card('Условия получения (видит клиент)', 'Меняются сразу, без обновления приложения. В «Срок у дальнего склада» можно вставить {d} — число дней.',
+        [h('label', { class: 'lab', style: 'flex-direction:row;align-items:center;gap:8px' }, po, 'Каталог: только самовывоз (курьера не предлагать)'),
+          h('label', { class: 'lab' }, 'Когда можно забрать (склад Алматы)', f.ready_near), h('label', { class: 'lab' }, 'Срок у дальнего склада', f.ready_far),
+          h('label', { class: 'lab' }, 'Самовывоз — пояснение', f.pickup_note), h('label', { class: 'lab' }, 'Курьер / другой город', f.courier_note),
+          h('label', { class: 'lab' }, 'Часы работы', f.hours), h('label', { class: 'lab' }, 'Про ответы', f.hours_note), h('label', { class: 'lab' }, 'Адрес самовывоза', f.address)], async () => {
+          const val = { pickup_only: po.checked, updatedAt: Date.now() }; for (const k in f) val[k] = f[k].value.trim();
+          if (await saveSetting('terms', val)) { terms = val; toast('Условия сохранены — клиенты увидят их сразу'); }
         });
     })(),
     !adm ? null : card('Напоминания клиентам', 'Приходят на телефон раз в день в 10:05 по Алматы, не чаще раза в неделю одному клиенту.', rems.map((x) => x.el), async () => {
