@@ -383,7 +383,7 @@ function preview(r) {
 
 /* ---------- состояние ---------- */
 let me = null, staff = [], all = [], sel = null, view = 'chats', filt = 'new', q = '', infoOpen = false;
-let rates = { cny: 71 }, templates = [], contacts = {}, tariffs = {}, reminders = {};
+let rates = { cny: 71 }, templates = [], contacts = {}, tariffs = {}, reminders = {}, catalogCfg = {};
 const sugCache = {}; // id -> { at, text, loading }
 const DEF_TPL = ['Здравствуйте! Заявку получили, уже ищем варианты у поставщиков в Китае.', 'Отправили вам варианты — посмотрите и выберите подходящий.', 'Цена указана с доставкой до нашего склада в Алматы. Точную стоимость доставки назовём после взвешивания на складе.', 'Оплатить можно через Kaspi по номеру +7 708 255 11 70. После оплаты пришлите, пожалуйста, чек сюда.', 'Товар выкуплен и едет на наш склад в Китае.', 'Спасибо за заказ! Если появятся вопросы — пишите сюда.'];
 const rowToReq = (row) => ({ ...(row.doc || {}), id: row.id, num: row.num, ownerId: row.owner_id, status: row.status, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) });
@@ -444,7 +444,7 @@ async function start() {
     SB.from('settings').select('key,value').in('key', ['rates', 'templates', 'contacts', 'tariffs', 'reminders']),
   ]);
   staff = (st || []).map((p) => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(' ') || 'Менеджер' }));
-  for (const s of set || []) { if (s.key === 'rates') rates = s.value || rates; if (s.key === 'templates') templates = s.value?.list || []; if (s.key === 'contacts') contacts = s.value || {}; if (s.key === 'tariffs') tariffs = s.value || {}; if (s.key === 'reminders') reminders = s.value || {}; }
+  for (const s of set || []) { if (s.key === 'rates') rates = s.value || rates; if (s.key === 'templates') templates = s.value?.list || []; if (s.key === 'contacts') contacts = s.value || {}; if (s.key === 'tariffs') tariffs = s.value || {}; if (s.key === 'reminders') reminders = s.value || {}; if (s.key === 'catalog') catalogCfg = s.value || {}; }
   if (!templates.length) templates = DEF_TPL;
   await loadAll();
   SB.channel('m-requests').on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (p) => { const id = p.new?.id || p.old?.id; if (id) loadOne(id); }).subscribe();
@@ -1434,6 +1434,17 @@ function renderSettings() {
       const t = { air_kg: num(tAir.value), auto_kg: num(tKg.value), auto_m3: num(tM3.value), updatedAt: Date.now() };
       if (await saveSetting('tariffs', t)) { tariffs = t; toast('Тарифы сохранены'); }
     }),
+    !adm ? null : (() => {
+      const TO = ['oil_filter', 'air_filter', 'cabin_filter', 'fuel_filter', 'pads_front', 'pads_rear', 'spark_plug'];
+      const mg = catalogCfg.markup_by_group || {};
+      const mDef = inp(catalogCfg.markup ?? 15, '15', 'decimal'), mTo = inp(mg.oil_filter ?? 4, '4', 'decimal'), ttl = inp(catalogCfg.ttl_min ?? 30, '30', 'numeric');
+      return card('Каталог «Подходит к вашей машине»', 'Цена клиенту = закупка Шате-М + наценка. «Расходники ТО»: фильтры (масляный, воздушный, салона, топливный), колодки, свечи. Остальное (диски, амортизаторы, стойки, ремни) — общая наценка.',
+        [h('div', { class: 'g3' }, h('label', { class: 'lab' }, 'Расходники ТО, %', mTo), h('label', { class: 'lab' }, 'Остальное, %', mDef), h('label', { class: 'lab' }, 'Проверять наличие раз в, мин', ttl))], async () => {
+          const to = num(mTo.value), d = num(mDef.value), t = Math.max(5, Math.round(num(ttl.value) || 30));
+          const val = { markup: d, ttl_min: t, markup_by_group: Object.fromEntries(TO.map((g) => [g, to])), updatedAt: Date.now() };
+          if (await saveSetting('catalog', val)) { catalogCfg = val; toast('Наценки каталога сохранены: ТО +' + to + '%, остальное +' + d + '%'); }
+        });
+    })(),
     !adm ? null : card('Напоминания клиентам', 'Приходят на телефон раз в день в 10:05 по Алматы, не чаще раза в неделю одному клиенту.', rems.map((x) => x.el), async () => {
       const val = {}; for (const x of rems) val[x.key] = { on: x.on.checked, text: x.tx.value.trim() }; val.seasonal.date = seaDate.value;
       if (val.seasonal.on && (!val.seasonal.text || !val.seasonal.date)) { toast('Для сезонного укажите день и текст'); return; }
