@@ -858,6 +858,7 @@ function renderInfo() {
     !v._order && r.status === 'delivery' && r.chosenVariant != null && (r.kp?.variants || []).length > 1 ? h('div', { class: 'zh', style: 'background:var(--grnBg);color:var(--grnT)' }, h('b', { text: 'Клиент выбрал вариант ' + (r.chosenVariant + 1) + (r.kp.variants[r.chosenVariant]?.name ? ': ' + r.kp.variants[r.chosenVariant].name : '') }), h('span', { text: 'Посчитайте доставку для него: КП → «Только доставка». После отправки у клиента появится «Оформить».' })) : null,
     !v._order && r.approvalPick && r.status === 'approval' ? h('div', { class: 'zh', style: 'background:var(--grnBg);color:var(--grnT)', text: 'Клиент выбрал для КП: ' + r.approvalPick }) : null,
     !v._order && r.service !== 'support' && r.service !== 'translate' ? zhBox(r) : null,
+    !v._order && ['purchase', 'buyout'].includes(r.service || 'purchase') ? stockBox(r) : null,
     !v._order && ['purchase', 'buyout'].includes(r.service || 'purchase') ? cbBox(r) : null,
     f('Получение', r.delivery ? (r.delivery.method === 'door' ? 'Доставка: ' + (r.delivery.city || '') + (r.delivery.address ? ', ' + r.delivery.address : '') : 'Самовывоз из Алматы') : ''),
     f('Клиент', [r.clientCode, r.clientPhone, r.clientCompany].filter(Boolean).join(' · ')),
@@ -889,6 +890,52 @@ function zhBox(r) {
         } catch { toast('Не получилось перевести. Попробуйте ещё раз'); btn.disabled = false; btn.textContent = 'Перевести на китайский'; }
       } }, r.zh ? 'Перевести заново' : 'Перевести на китайский'),
       r.zh ? h('button', { class: 'pillb', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(r.zh); toast('Скопировано'); } catch { toast('Не получилось скопировать'); } } }, 'Скопировать') : null));
+}
+/* ===================== Наличие в Казахстане: артикул → склады Шате-М (функция stock) ===================== */
+const ST = {};   // результаты по заявке
+const stMk = () => { try { return localStorage.getItem('zk_markup') || '15'; } catch { return '15'; } };
+function stGuess(r) { const t = [r.title, ...(r.fields || []).map((f) => f.value)].join(' '); const m = t.match(/\b(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,19}\b/i); return m && !/^\d{4}$/.test(m[0]) && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(m[0]) ? m[0] : ''; }
+function stDays(d) { return d == null ? '' : d <= 0 ? 'сегодня' : d === 1 ? 'завтра' : d + ' дн.'; }
+function stockBox(r) {
+  const res = ST[r.id];
+  const q = h('input', { class: 'inp', value: res?.q ?? stGuess(r), placeholder: '22690AA341', 'aria-label': 'Артикул' });
+  const mk = h('input', { class: 'inp', type: 'number', min: '0', value: stMk(), style: 'width:80px', 'aria-label': 'Наценка, %' });
+  const list = h('div', { style: 'display:flex;flex-direction:column;gap:6px' });
+  const price = (cost) => Math.round(cost * (1 + num(mk.value) / 100) / 100) * 100;
+  const draw = () => {
+    list.replaceChildren();
+    const x = ST[r.id]; if (!x) return;
+    if (x.busy) { list.append(h('span', { style: 'color:var(--mut)', text: 'Ищем у Шате-М…' })); return; }
+    if (x.error) { list.append(h('span', { style: 'color:var(--redT)', text: 'Ошибка: ' + x.error })); return; }
+    if (!x.items.length) { list.append(h('span', { style: 'color:var(--mut)', text: x.found ? 'Артикул есть, но в Казахстане сейчас нет в наличии' : 'Артикул не найден' })); return; }
+    x.items.forEach((o) => list.append(h('div', { style: 'display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px 10px' },
+      h('span', { style: 'flex:1;min-width:0;display:flex;flex-direction:column' },
+        h('b', { text: (o.brand || '') + ' ' + (o.code || '') + (o.analog ? ' · аналог' : ' · по номеру') }),
+        h('small', { style: 'color:var(--mut)', text: (o.name || '') + ' · ' + o.city + ' · ' + (o.qty ?? '?') + ' шт' + (o.days != null ? ' · ' + stDays(o.days) : '') }),
+        h('small', { text: 'Закупка ' + money(o.price) + ' → клиенту ' + money(price(o.price)) })),
+      h('button', { class: 'pillb a', type: 'button', onclick: () => {
+        try { localStorage.setItem('zk_markup', mk.value); } catch {}
+        const prevVars = (r.kp?.variants || []).length && !['work', 'done'].includes(r.status) ? r.kp.variants : [];
+        const term = o.days == null || o.days <= 1 ? '1–2 дня' : o.days + '–' + (o.days + 2) + ' дня';
+        sheetKp(r, null, false, [...prevVars, { name: ((o.name || 'Запчасть') + ' ' + (o.brand || '')).trim(), desc: 'В наличии в Казахстане. Артикул ' + (o.code || '') + (o.analog ? ' (аналог)' : ''), term, qty: 1, price: price(o.price), cny: '', chinaShip: '', media: [] }]);
+        toast('Вариант «в наличии» добавлен в КП. Проверьте и отправьте');
+      } }, 'В КП'))));
+  };
+  const go = async () => {
+    const qq = q.value.trim(); if (qq.length < 3) { toast('Введите артикул'); return; }
+    ST[r.id] = { q: qq, busy: true }; draw();
+    const { data, error } = await SB.functions.invoke('stock', { body: { q: qq } });
+    ST[r.id] = { q: qq, ...(error ? { error: error.message || 'нет связи' } : data?.error ? { error: data.error } : { items: data.items || [], found: data.found }) }; draw();
+  };
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  mk.addEventListener('input', draw);
+  draw();
+  return h('details', { class: 'zh', style: 'display:flex;flex-direction:column;gap:8px', open: !!res },
+    h('summary', { style: 'cursor:pointer;font-weight:700' }, '📦 Наличие в Казахстане (Шате-М)'),
+    h('span', { style: 'color:var(--mut);font-size:12.5px', text: 'Поиск по артикулу на складах Шате-М в Казахстане (Россия скрыта). Клиент поставщика не видит.' }),
+    h('div', { style: 'display:flex;gap:8px;align-items:end' }, h('label', { class: 'lab', style: 'flex:1' }, 'Артикул', q), h('label', { class: 'lab' }, 'Наценка, %', mk),
+      h('button', { class: 'pillb a', type: 'button', style: 'height:40px', onclick: go }, 'Проверить')),
+    list);
 }
 /* ===================== China-бот: поиск на Pinduoduo, вопросы продавцам, черновик КП ===================== */
 // Задание живёт в china_bot_jobs (читают только сотрудники). Сам бот — tools/china-bot, работает на компьютере офиса.
