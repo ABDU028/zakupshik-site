@@ -279,6 +279,7 @@ function h(tag, props, ...kids) {
 }
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const ICONS = {
+  paycard: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   car: '<path d="M4 16v-4l2-5h12l2 5v4zM4 12h16"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>',
@@ -521,7 +522,7 @@ async function start() {
   if (!templates.length) templates = DEF_TPL;
   await loadAll();
   SB.channel('m-requests').on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (p) => { const id = p.new?.id || p.old?.id; if (id) loadOne(id); }).subscribe((st) => { if (st === 'SUBSCRIBED' && Date.now() - loadedAt > 20000) loadAll(); });
-  const reAl = debounce(loadAlerts, 600); await loadAlerts(); if (view === 'home') renderHome();
+  const reAl = debounce(loadAlerts, 600); await loadAlerts(); loadSubs(); if (view === 'home') renderHome();
   SB.channel('m-alerts').on('postgres_changes', { event: '*', schema: 'public', table: 'obd_alerts' }, reAl).subscribe();
   setInterval(loadAlerts, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loadedAt > 60000) { loadAll(); loadAlerts(); } });
@@ -578,6 +579,7 @@ function render() {
   if (view === 'purch') { renderPurch(); return; }
   if (view === 'today') { renderToday(); return; }
   if (view === 'settings') { renderSettings(); return; }
+  if (view === 'subs' && isAdmin()) { renderSubs(); return; }
   if (view === 'mechall') { renderMechAll(); return; }
   if (view === 'home') { renderHome(); return; }
   if (view === 'cars') { renderCars(); return; }
@@ -604,6 +606,7 @@ function rail() {
     h('div', { class: 'grp', text: 'Управление' }),
     b('clients', 'user', 'Клиенты'), b('app', 'mobile', 'Приложение'),
     h('span', { class: 'sp' }),
+    isAdmin() ? b('subs', 'paycard', 'Оплаты') : null,
     isAdmin() ? b('settings', 'gear', 'Настройки') : null,
     h('div', { class: 'who', text: (me?.name || me?.email || '') + (isAdmin() ? ' · владелец' : ' · сотрудник') }),
     h('button', { type: 'button', onclick: async () => { if (!confirm('Выйти из панели?')) return; await SB.auth.signOut(); location.reload(); } }, ic('logout', 20), h('span', { text: 'Выйти' })));
@@ -614,6 +617,7 @@ function updateRail() {
   for (const q2 of ['stock', 'order', 'support']) { const el = railEls[q2]; if (!el) continue; el.querySelector('.badge')?.remove(); const n = hotIn(q2); if (n) el.append(h('span', { class: 'badge', text: String(n) })); }
   alertsNew = alerts.filter((a) => a.state === 'new' && a.lvl !== 'low' && inCity(a)).length;
   const dEl = railEls.cars; if (dEl) { dEl.querySelector('.badge')?.remove(); if (alertsNew) dEl.append(h('span', { class: 'badge', text: String(alertsNew) })); }
+  const sEl = railEls.subs, sN = subsHot().length; if (sEl) { sEl.querySelector('.badge')?.remove(); if (sN) sEl.append(h('span', { class: 'badge', text: String(sN) })); }
   const n = all.filter((r) => inCity(r) && (needsReply(r) || unread(r) > 0)).length;
   const mt = $('#mttl'); if (mt) { mt.textContent = (railEls[view === 'chats' ? queue : view]?.querySelector('span')?.textContent) || 'Закупщик'; put($('#mcnt'), n + alertsNew ? h('span', { class: 'cnt red', text: String(n + alertsNew) }) : null); }
   document.title = (n ? '(' + n + ') ' : '') + 'Закупщик · Админка';
@@ -1826,7 +1830,7 @@ async function renderHome() {
   const alarms = alerts.filter((a) => a.state === 'new' && a.lvl === 'red');
   const tile = (n, label, sub, to, tone) => h('button', { class: 'tile ' + (tone || ''), type: 'button', onclick: to }, h('b', { text: String(n) }), h('span', { text: label }), h('small', { text: sub || '' }));
   const max = Math.max(1, ...(o.days || []).map((d) => d.n));
-  put(box,
+  put(box, isAdmin() ? h('div', { id: 'subsBar' }, subsBar()) : null,
     h('section', { class: 'tiles' },
       tile(wait.length, 'Ждут ответа', wait.length ? 'дольше всех: ' + waitTxt(lastTalk(wait[0])?.at || wait[0].createdAt) : 'всем ответили', () => goTo('today'), wait.length ? 'bad' : 'good'),
       tile(o.red, 'Срочных тревог', o.yel ? 'ещё проверить: ' + o.yel : 'машины', () => goTo('cars'), o.red ? 'bad' : 'good'),
@@ -1993,6 +1997,109 @@ async function drawClient() {
     h('section', { class: 'panel' }, h('h2', { text: 'Заявки' }), c.reqs.length ? c.reqs.map((r) => line(['done'].includes(r.status) ? 'var(--grn)' : ['declined', 'rejected'].includes(r.status) ? 'var(--s4)' : 'var(--org)', '№' + r.num + ' · ' + (r.title || 'Заявка'), ST_RU[r.status] || r.status, ago(Number(r.at)), () => openChat(r.id))) : h('small', { style: 'color:var(--mut)', text: 'Заявок нет' })),
     h('section', { class: 'panel' }, h('h2', { text: 'Ошибки приложения у этого клиента' }), c.errors.length ? c.errors.map((e) => line(e.state === 'done' ? 'var(--grn)' : 'var(--red)', e.msg, [e.screen, 'сборка ' + (e.build || '?'), 'раз: ' + e.n, e.state === 'done' ? 'исправлено' : ''].filter(Boolean).join(' · '), ago(Date.parse(e.at)))) : h('small', { style: 'color:var(--mut)', text: 'Ошибок не было' })),
     c.obd.length ? h('details', { class: 'panel' }, h('summary', {}, h('b', { text: 'Журнал адаптера' })), c.obd.map((e) => line('var(--s4)', OBD_EV[e.ev] || e.ev, e.info ? JSON.stringify(e.info).slice(0, 160) : '', dt(e.at)))) : null);
+}
+
+/* ===================== Оплаты и сервисы (только владелец) ===================== */
+let subs = null, subsUse = [], subsT;
+const almDay = (t = Date.now()) => new Date(t + 5 * 3600e3).toISOString().slice(0, 10);
+const daysTo = (d) => Math.round((Date.parse(d) - Date.parse(almDay())) / 864e5);
+const dayRu = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const nDays = (n) => { const a = Math.abs(n) % 100, b = a % 10; return n + ' ' + (a > 10 && a < 20 ? 'дней' : b === 1 ? 'день' : b > 1 && b < 5 ? 'дня' : 'дней'); };
+function subMoney(s) {   // остаток = введённая сумма минус расход, посчитанный сервером
+  const u = subsUse.filter((x) => x.key === s.key && daysTo(x.day) > -7), first = u.map((x) => x.day).sort()[0];
+  const perDay = first ? u.reduce((a, x) => a + Number(x.usd), 0) / Math.max(1, 1 - daysTo(first)) : 0;
+  const left = s.bal == null ? null : Number(s.bal) - (Number(s.spent) - Number(s.bal_spent));
+  return { left, perDay, days: left != null && perDay > 0 ? Math.max(0, Math.floor(left / perDay)) : null };
+}
+function subLvl(s) {   // [0 красный | 1 жёлтый | 2 не настроено | 3 норма, подпись]
+  if (s.state === 'bad') return [0, 'Не работает'];
+  const d = s.paid_until ? daysTo(s.paid_until) : null;
+  if (d != null && d < 0) return [0, 'Срок прошёл'];
+  if (d != null && d <= 3) return [0, d === 0 ? 'Последний день' : 'Остался ' + nDays(d)];
+  const m = s.key === 'anthropic' ? subMoney(s) : { left: null, days: null };
+  if (m.left != null && (m.left <= 1 || (m.days != null && m.days <= 3))) return [0, 'Деньги кончаются'];
+  if (s.state === 'warn') return [1, 'Проверить'];
+  if (d != null && d <= 7) return [1, 'Осталось ' + nDays(d)];
+  if (m.left != null && (m.left <= 2 || (m.days != null && m.days <= 7))) return [1, 'Пора пополнить'];
+  if (s.state === 'off') return [2, 'Не подключён'];
+  if (s.kind === 'sub' && !s.paid_until) return [2, 'Впишите дату'];
+  return [3, s.state === 'ok' ? 'Работает' : s.paid_until ? 'Оплачено' : 'Следим вручную'];
+}
+const subRows = () => (subs || []).filter((s) => s.key !== '_owner' && !s.hidden);
+const subsHot = () => subRows().filter((s) => subLvl(s)[0] < 2);
+function subsBar() { const l = subsHot(); if (!l.length) return null; return h('div', { class: 'abar', style: 'margin-bottom:14px' }, h('b', { style: 'flex:1;min-width:200px', text: l.map((s) => s.name + ': ' + (s.state === 'bad' ? s.msg : subLvl(s)[1]).toLowerCase()).join(' · ') }), h('button', { class: 'pillb', type: 'button', onclick: () => goTo('subs') }, 'Посмотреть')); }
+async function loadSubs() {
+  if (!isAdmin()) return false;
+  const [a, b] = await Promise.all([SB.from('service_subs').select('*').order('sort'), SB.from('service_usage').select('*').order('day', { ascending: false }).limit(60)]);
+  if (a.error) return false; subs = a.data || []; subsUse = b.data || []; updateRail(); const el = $('#subsBar'); if (el) put(el, subsBar());
+  if (!subsT) subsT = setInterval(() => { if (!document.hidden) loadSubs(); }, 5 * 60e3);
+  return true;
+}
+async function subSave(key, patch, done) { const { error } = await SB.from('service_subs').update(patch).eq('key', key); if (error) { toast('Не сохранилось. Попробуйте ещё раз'); return false; } toast(done || 'Сохранено'); await loadSubs(); if (view === 'subs') drawSubs(); return true; }
+const svcCall = async (body) => { try { const { data, error } = await SB.functions.invoke('services', { body }); return error ? null : data; } catch { return null; } };
+let subsBox = null;
+async function renderSubs() {
+  subsBox = h('div', { style: 'display:flex;flex-direction:column;gap:18px' }, loading());
+  const chk = h('button', { class: 'pillb a', type: 'button', onclick: async () => { chk.disabled = true; chk.textContent = 'Проверяем…'; const r = await svcCall({ action: 'check' }); await loadSubs(); chk.disabled = false; chk.textContent = 'Проверить сейчас'; if (view === 'subs') drawSubs(); toast(r?.ok ? 'Проверили' : 'Проверка не прошла. Попробуйте ещё раз'); } }, 'Проверить сейчас');
+  page('subs', 'Оплаты и сервисы', 'Видите только вы. Сервер сам проверяет всё каждые 3 часа.', h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, chk, h('button', { class: 'pillb', type: 'button', onclick: () => sheetSub(null) }, 'Добавить')), subsBox);
+  if (!(await loadSubs())) { if (view === 'subs') put(subsBox, failBox(renderSubs)); return; }
+  if (view === 'subs') drawSubs();
+}
+function drawSubs() {
+  const rows = subRows(), hot = subsHot(), noDate = rows.filter((s) => s.kind === 'sub' && !s.paid_until);
+  const card = (s) => {
+    const [lv, label] = subLvl(s), m = subMoney(s), auto = s.state !== 'man';
+    return h('article', { class: 'panel' },
+      h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, h('h2', { style: 'flex:1;min-width:140px', text: s.name }), chip(label, ['c-red', 'c-yel', '', 'c-grn'][lv])),
+      s.powers ? h('div', { style: 'font-size:13.5px' }, h('span', { style: 'color:var(--mut)', text: s.key === 'openai' ? 'Что держит: ' : 'Если отключится: ' }), s.powers) : null,
+      s.paid_until ? kv(daysTo(s.paid_until) < 0 ? 'Было оплачено до' : s.key === 'testflight' ? 'Работает до' : 'Оплачено до', dayRu(s.paid_until) + (daysTo(s.paid_until) >= 0 ? ' · ' + nDays(daysTo(s.paid_until)) : '')) : null,
+      s.kind === 'balance' && m.left != null ? kv(s.key === 'anthropic' ? 'Осталось примерно' : 'Внесли', '$' + Math.max(0, m.left).toFixed(2) + (m.days != null ? ' · хватит на ' + nDays(m.days) : '')) : null,
+      s.key === 'anthropic' && m.perDay ? kv('Уходит в день', '≈ $' + m.perDay.toFixed(2)) : null,
+      s.price ? kv('Цена', s.price) : null,
+      auto ? kv('Проверка', s.msg + (s.checked_at ? ' · ' + ago(Date.parse(s.checked_at)) : '')) : s.kind === 'sub' ? h('small', { style: 'color:var(--mut)', text: 'Проверить оплату автоматически нельзя, следим по дате.' }) : null,
+      s.note ? h('small', { style: 'color:var(--mut);overflow-wrap:anywhere', text: s.note }) : null,
+      h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:auto' },
+        s.url ? h('a', { class: 'pillb', href: s.url, target: '_blank', rel: 'noopener' }, s.kind === 'free' ? 'Открыть сайт' : 'Открыть оплату') : null,
+        s.kind === 'balance' ? h('button', { class: 'pillb g', type: 'button', onclick: () => sheetBal(s) }, m.left == null ? 'Вписать остаток' : 'Пополнил') : null,
+        s.kind === 'sub' && s.paid_until && s.every_mon && s.key !== 'testflight' ? h('button', { class: 'pillb g', type: 'button', onclick: () => { const nx = subNext(s); if (confirm('Отметить «' + s.name + '» оплаченным до ' + dayRu(nx) + '?')) subSave(s.key, { paid_until: nx }); } }, 'Оплатил') : null,
+        h('button', { class: 'pillb', type: 'button', onclick: () => sheetSub(s) }, s.kind === 'sub' && !s.paid_until ? 'Вписать дату' : 'Изменить')));
+  };
+  const grid = (g) => h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:14px' }, rows.filter((s) => s.grp === g).sort((a, b) => Math.min(2, subLvl(a)[0]) - Math.min(2, subLvl(b)[0]) || a.sort - b.sort).map(card));
+  put(subsBox,
+    h('section', { class: 'panel', style: hot.length ? 'border-color:var(--red)' : '' }, h('h2', { text: hot.length ? 'Требует внимания: ' + hot.length : 'Сбоев и просрочек не видно' }), hot.map((s) => h('div', { style: 'font-size:14px' }, h('b', { text: s.name + '. ' }), (s.state === 'bad' || s.state === 'warn' ? s.msg + '. Что страдает: ' : subLvl(s)[1] + '. Если не оплатить: ') + s.powers.charAt(0).toLowerCase() + s.powers.slice(1))),
+      noDate.length ? h('div', { style: 'font-size:14px;color:var(--mut)', text: 'Без даты оплаты не смогу предупредить заранее: ' + noDate.map((s) => s.name).join(', ') + '.' }) : null),
+    phoneCard(), h('h2', { style: 'margin:0;font-size:18px', text: 'На этом держится приложение' }), grid('app'), h('h2', { style: 'margin:0;font-size:18px', text: 'Нужно нам для работы' }), grid('work'));
+}
+function subNext(s) { const base = daysTo(s.paid_until) < 0 ? almDay() : s.paid_until; const [y, mo, d] = base.split('-').map(Number); const last = new Date(Date.UTC(y, mo - 1 + s.every_mon + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, mo - 1 + s.every_mon, Math.min(d, last))).toISOString().slice(0, 10); }
+function phoneCard() {
+  const o = subs.find((s) => s.key === '_owner'), out = h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' });
+  const inp = h('input', { class: 'search', type: 'tel', placeholder: '+7 7…', 'aria-label': 'Ваш номер в приложении', style: 'flex:1;min-width:180px;margin:0' });
+  const find = async () => { put(out, 'Ищем…'); const r = await svcCall({ action: 'phones', phone: inp.value }); if (!r?.list) { put(out, 'Проверьте номер и попробуйте ещё раз.'); return; }
+    put(out, r.list.length ? r.list.map((p) => h('button', { class: 'pillb', type: 'button', onclick: async () => { if (await subSave('_owner', { note: p.id, msg: p.name || 'Телефон' })) testPush(); } }, (p.name || 'Без имени') + (p.seen ? ' · был ' + ago(Date.parse(p.seen)) : ''))) : 'Не нашли. Войдите в приложение с этим номером и разрешите уведомления.'); };
+  const testPush = async () => { const r = await svcCall({ action: 'test' }); toast(r?.ok ? 'Отправили проверку на телефон' : 'Не отправилось. Проверьте уведомления в приложении'); };
+  return h('section', { class: 'panel' }, h('h2', { text: 'Предупреждения на телефон' }), h('div', { style: 'font-size:14px', text: o?.note ? 'Приходят на телефон: ' + (o.msg || 'выбран') + '. Предупредим за 7, 3 и 1 день до конца оплаты и сразу, если проверка найдёт сбой.' : 'Пока не подключены. Впишите номер, с которым вы вошли в приложение «Закупщик», и выберите себя.' }),
+    o?.note ? h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, h('button', { class: 'pillb', type: 'button', onclick: testPush }, 'Отправить проверку'), h('button', { class: 'pillb', type: 'button', onclick: () => { if (confirm('Больше не присылать предупреждения на этот телефон?')) subSave('_owner', { note: '', msg: '' }); } }, 'Сменить телефон')) : h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, inp, h('button', { class: 'pillb a', type: 'button', onclick: find }, 'Найти')), out);
+}
+const fRow = (label, el, hint) => h('label', { style: 'display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:700' }, label, el, hint ? h('small', { style: 'font-weight:400;color:var(--mut)', text: hint }) : null);
+const fIn = (p) => h('input', { ...p, class: 'search', style: 'margin:0;width:100%' });
+function sheetBal(s) {
+  const m = subMoney(s), first = m.left == null; let add = !first;
+  const v = fIn({ type: 'number', step: '0.01', min: '0', inputmode: 'decimal' });
+  const sw = h('div', { class: 'opts' }), draw = () => put(sw, [[true, 'Пополнил на'], [false, 'Остаток сейчас']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(add === k), onclick: () => { add = k; draw(); } }, t))); draw();
+  sheet(s.name, [first ? null : sw, fRow('Сумма, $', v, s.key === 'anthropic' ? 'Точный остаток смотрите на странице оплаты. Дальше сервер сам вычитает расход, число примерное.' : 'Расход пока не считаем, сумма нужна вам для памяти. Когда деньги кончатся, проверка это увидит.')],
+    (close) => h('button', { class: 'pillb a', type: 'button', onclick: async () => { const n = Number(String(v.value).replace(',', '.')); if (!v.value || !(n >= 0)) { toast('Впишите сумму'); return; } if (await subSave(s.key, { bal: add ? Math.max(0, m.left) + n : n, bal_spent: s.spent, bal_at: new Date().toISOString() })) close(); } }, 'Сохранить'));
+}
+function sheetSub(s) {
+  const nm = fIn({ type: 'text', value: s?.name || '' }), dt0 = fIn({ type: 'date', value: s?.paid_until || '' }), pr = fIn({ type: 'text', value: s?.price || '', placeholder: 'например, $25 в месяц' }), ev = fIn({ type: 'number', min: '1', max: '36', value: s?.every_mon || (s ? '' : 1) }),
+    pw = fIn({ type: 'text', value: s?.powers || '' }), ur = fIn({ type: 'url', value: s?.url || '', placeholder: 'https://' }), nt = fIn({ type: 'text', value: s?.note || '' });
+  sheet(s ? s.name : 'Новый сервис', [fRow('Название', nm), fRow('Оплачено до', dt0, 'По этой дате придут предупреждения за 7, 3 и 1 день.'), fRow('Цена', pr), fRow('На сколько месяцев платите', ev, 'Нужно для кнопки «Оплатил».'), fRow('Что перестанет работать', pw), fRow('Страница оплаты', ur), fRow('Заметка', nt, 'Пароли и ключи сюда не пишите.')],
+    (close) => [s && s.key.startsWith('my_') ? h('button', { class: 'pillb', type: 'button', style: 'color:var(--redT)', onclick: async () => { if (confirm('Убрать «' + s.name + '» из списка?') && await subSave(s.key, { hidden: true }, 'Убрали')) close(); } }, 'Убрать') : null,
+      h('button', { class: 'pillb a', type: 'button', onclick: async () => {
+        if (!nm.value.trim()) { toast('Впишите название'); return; } const u = ur.value.trim(); if (u && !/^https:\/\//.test(u)) { toast('Ссылка должна начинаться с https://'); return; }
+        const row = { name: nm.value.trim(), paid_until: dt0.value || null, price: pr.value.trim(), every_mon: Number(ev.value) || null, powers: pw.value.trim(), url: u || null, note: nt.value.trim() };
+        if (s) { if (await subSave(s.key, row)) close(); return; }
+        const { error } = await SB.from('service_subs').insert({ ...row, key: 'my_' + Date.now().toString(36), grp: 'work', kind: 'sub', sort: 150 }); if (error) { toast('Не сохранилось. Попробуйте ещё раз'); return; }
+        close(); toast('Добавили'); await loadSubs(); if (view === 'subs') drawSubs(); } }, 'Сохранить')]);
 }
 
 /* ===================== Приложение: ошибки и управление ===================== */
