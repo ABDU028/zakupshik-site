@@ -2016,7 +2016,7 @@ function subLvl(s) {   // [0 красный | 1 жёлтый | 2 не настр
   const d = s.paid_until ? daysTo(s.paid_until) : null;
   if (d != null && d < 0) return [0, 'Срок прошёл'];
   if (d != null && d <= 3) return [0, d === 0 ? 'Последний день' : 'Остался ' + nDays(d)];
-  const m = s.key === 'anthropic' ? subMoney(s) : { left: null, days: null };
+  const m = s.kind === 'balance' ? subMoney(s) : { left: null, days: null };
   if (m.left != null && (m.left <= 1 || (m.days != null && m.days <= 3))) return [0, 'Деньги кончаются'];
   if (s.state === 'warn') return [1, 'Проверить'];
   if (d != null && d <= 7) return [1, 'Осталось ' + nDays(d)];
@@ -2051,10 +2051,10 @@ function drawSubs() {
     const [lv, label] = subLvl(s), m = subMoney(s), auto = s.state !== 'man';
     return h('article', { class: 'panel' },
       h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, h('h2', { style: 'flex:1;min-width:140px', text: s.name }), chip(label, ['c-red', 'c-yel', '', 'c-grn'][lv])),
-      s.powers ? h('div', { style: 'font-size:13.5px' }, h('span', { style: 'color:var(--mut)', text: s.key === 'openai' ? 'Что держит: ' : 'Если отключится: ' }), s.powers) : null,
+      s.powers ? h('div', { style: 'font-size:13.5px' }, h('span', { style: 'color:var(--mut)', text: 'Если отключится: ' }), s.powers) : null,
       s.paid_until ? kv(daysTo(s.paid_until) < 0 ? 'Было оплачено до' : s.key === 'testflight' ? 'Работает до' : 'Оплачено до', dayRu(s.paid_until) + (daysTo(s.paid_until) >= 0 ? ' · ' + nDays(daysTo(s.paid_until)) : '')) : null,
-      s.kind === 'balance' && m.left != null ? kv(s.key === 'anthropic' ? 'Осталось примерно' : 'Внесли', '$' + Math.max(0, m.left).toFixed(2) + (m.days != null ? ' · хватит на ' + nDays(m.days) : '')) : null,
-      s.key === 'anthropic' && m.perDay ? kv('Уходит в день', '≈ $' + m.perDay.toFixed(2)) : null,
+      s.kind === 'balance' && m.left != null ? kv('Осталось примерно', '$' + Math.max(0, m.left).toFixed(2) + (m.days != null ? ' · хватит на ' + nDays(m.days) : '')) : null,
+      s.kind === 'balance' && m.perDay ? kv('Уходит в день', '≈ $' + m.perDay.toFixed(2)) : null,
       s.price ? kv('Цена', s.price) : null,
       auto ? kv('Проверка', s.msg + (s.checked_at ? ' · ' + ago(Date.parse(s.checked_at)) : '')) : s.kind === 'sub' ? h('small', { style: 'color:var(--mut)', text: 'Проверить оплату автоматически нельзя, следим по дате.' }) : null,
       s.note ? h('small', { style: 'color:var(--mut);overflow-wrap:anywhere', text: s.note }) : null,
@@ -2086,7 +2086,7 @@ function sheetBal(s) {
   const m = subMoney(s), first = m.left == null; let add = !first;
   const v = fIn({ type: 'number', step: '0.01', min: '0', inputmode: 'decimal' });
   const sw = h('div', { class: 'opts' }), draw = () => put(sw, [[true, 'Пополнил на'], [false, 'Остаток сейчас']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(add === k), onclick: () => { add = k; draw(); } }, t))); draw();
-  sheet(s.name, [first ? null : sw, fRow('Сумма, $', v, s.key === 'anthropic' ? 'Точный остаток смотрите на странице оплаты. Дальше сервер сам вычитает расход, число примерное.' : 'Расход пока не считаем, сумма нужна вам для памяти. Когда деньги кончатся, проверка это увидит.')],
+  sheet(s.name, [first ? null : sw, fRow('Сумма, $', v, 'Точный остаток смотрите на странице оплаты. Дальше сервер сам вычитает расход, число примерное.')],
     (close) => h('button', { class: 'pillb a', type: 'button', onclick: async () => { const n = Number(String(v.value).replace(',', '.')); if (!v.value || !(n >= 0)) { toast('Впишите сумму'); return; } if (await subSave(s.key, { bal: add ? Math.max(0, m.left) + n : n, bal_spent: s.spent, bal_at: new Date().toISOString() })) close(); } }, 'Сохранить'));
 }
 function sheetSub(s) {
