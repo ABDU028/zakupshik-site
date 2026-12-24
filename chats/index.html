@@ -580,6 +580,7 @@ function render() {
   if (view === 'today') { renderToday(); return; }
   if (view === 'settings') { renderSettings(); return; }
   if (view === 'subs' && isAdmin()) { renderSubs(); return; }
+  if (view === 'arts' && isAdmin()) { renderArts(); return; }
   if (view === 'mechall') { renderMechAll(); return; }
   if (view === 'home') { renderHome(); return; }
   if (view === 'cars') { renderCars(); return; }
@@ -606,6 +607,7 @@ function rail() {
     h('div', { class: 'grp', text: 'Управление' }),
     b('clients', 'user', 'Клиенты'), b('app', 'mobile', 'Приложение'),
     h('span', { class: 'sp' }),
+    isAdmin() ? b('arts', 'car', 'Картинки машин') : null,
     isAdmin() ? b('subs', 'paycard', 'Оплаты') : null,
     isAdmin() ? b('settings', 'gear', 'Настройки') : null,
     h('div', { class: 'who', text: (me?.name || me?.email || '') + (isAdmin() ? ' · владелец' : ' · сотрудник') }),
@@ -2100,6 +2102,28 @@ function sheetSub(s) {
         if (s) { if (await subSave(s.key, row)) close(); return; }
         const { error } = await SB.from('service_subs').insert({ ...row, key: 'my_' + Date.now().toString(36), grp: 'work', kind: 'sub', sort: 150 }); if (error) { toast('Не сохранилось. Попробуйте ещё раз'); return; }
         close(); toast('Добавили'); await loadSubs(); if (view === 'subs') drawSubs(); } }, 'Сохранить')]);
+}
+
+/* ===================== Картинки машин (только владелец) ===================== */
+const ART_ST = { review: ['Посмотрите', 'c-yel'], ok: ['Одобрена', 'c-grn'], drawing: ['Рисуется', ''], error: ['Не вышло', 'c-red'] };
+let artsT;
+async function renderArts(quiet) {
+  const old = $('#arts'); if (!quiet || !old) page('arts', 'Картинки машин', 'Клиент добавил новую модель, сервер её рисует. Клиенты увидят только одобренные.', h('button', { class: 'pillb', type: 'button', onclick: () => renderArts() }, 'Обновить'), h('div', { id: 'artsBox' }, loading()));
+  const { data, error } = await SB.from('car_art').select('*').neq('state', 'bad').order('updated_at', { ascending: false }).limit(300); const box = $('#artsBox'); if (view !== 'arts' || !box) return;
+  if (error) { put(box, failBox(() => renderArts())); return; }
+  const rank = { review: 0, error: 1, drawing: 2, ok: 3 }, rows = data.sort((a, b) => rank[a.state] - rank[b.state]);
+  const call = async (body) => { const { data: r, error: e } = await SB.functions.invoke('carart', { body }); let c = r?.error; if (e && !c) { try { c = (await e.context?.json())?.error; } catch { /* */ } c = c || 'x'; } return c; };
+  const redo = (c) => { const t = h('textarea', { class: 'search', rows: '3', maxlength: '300', placeholder: 'Например: фары уже, крыша выше', style: 'height:auto;padding:10px 14px;margin:0' });
+    sheet('Перерисовать: ' + c.name, [fRow('Что не так', t, 'Можно оставить пустым. Рисунок стоит около 9 центов.')], (close) => h('button', { class: 'pillb a', type: 'button', onclick: async () => { const er = await call({ action: 'redo', slug: c.slug, remark: t.value.trim() }); if (er) { toast({ limit: 'На сегодня хватит: больше 20 рисунков в сутки не делаем', busy: 'Уже рисуется', no_key: 'Нет ключа OpenAI' }[er] || 'Не получилось. Попробуйте ещё раз'); return; } close(); toast('Рисуем, это минута-две'); renderArts(true); } }, 'Перерисовать')); };
+  const card = (c) => { const [t, cl] = ART_ST[c.state] || [c.state, '']; return h('article', { class: 'panel' },
+    c.img ? h('button', { type: 'button', 'aria-label': 'Открыть крупно', style: 'border:0;padding:0;border-radius:12px;overflow:hidden;background:#000', onclick: () => lightbox(c.img) }, h('img', { src: c.img, alt: c.name, loading: 'lazy', style: 'width:100%;aspect-ratio:16/9;object-fit:cover;display:block' })) : h('div', { class: 'empty', text: c.state === 'drawing' ? 'Рисуем…' : 'Картинки нет' }),
+    h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, h('h2', { style: 'flex:1;min-width:140px', text: c.name }), chip(t, cl)),
+    c.state === 'error' ? h('small', { style: 'color:var(--redT);overflow-wrap:anywhere', text: c.err || '' }) : null,
+    h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:auto' },
+      c.state === 'review' ? h('button', { class: 'pillb g', type: 'button', onclick: async () => { const { error: e } = await SB.from('car_art').update({ state: 'ok' }).eq('slug', c.slug); toast(e ? 'Не сохранилось. Попробуйте ещё раз' : 'Одобрена'); renderArts(true); } }, 'Годится') : null,
+      c.state === 'drawing' && Date.now() - Date.parse(c.updated_at) < 420e3 ? null : h('button', { class: 'pillb', type: 'button', onclick: () => redo(c) }, 'Перерисовать'))); };
+  put(box, rows.length ? h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:14px' }, rows.map(card)) : h('div', { class: 'empty', text: 'Пока ни одной машины' }));
+  clearTimeout(artsT); if (rows.some((c) => c.state === 'drawing')) artsT = setTimeout(() => { if (view === 'arts') renderArts(true); }, 15000);
 }
 
 /* ===================== Приложение: ошибки и управление ===================== */
