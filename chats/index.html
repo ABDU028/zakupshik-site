@@ -240,7 +240,7 @@ button.line:hover b{color:var(--acc)}.line i,.mdrow i,.sysg i,.hero2 i{width:10p
 .md{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.mdl{background:var(--s1);border:1px solid var(--s3);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;max-height:calc(100vh - 44px)}
 .mdrows{overflow-y:auto;display:flex;flex-direction:column;gap:2px}.mdrow{display:flex;gap:10px;align-items:center;text-align:left;border:0;background:transparent;border-radius:11px;padding:10px;width:100%}.mdrow:hover{background:var(--s2)}.mdrow.on{background:var(--accS)}.mdrow span:not(.chip):not(.av){flex:1;min-width:0;display:flex;flex-direction:column}.mdrow small{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mdd{display:flex;flex-direction:column;gap:12px;min-width:0}.mback{display:none;align-self:flex-start}
-.abar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--redBg);color:var(--redT);border-radius:14px;padding:10px 14px}.abar .pillb{background:var(--s1);color:var(--redT)}
+.abar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--redBg);color:var(--redT);border-radius:14px;padding:10px 14px}.abar .pillb{background:var(--s1);color:var(--redT)}.abar.yel{background:var(--yelBg);color:var(--yelT)}.abar.yel .pillb{color:var(--yelT)}.abar.low{background:var(--s1);border:1px solid var(--s3);color:var(--fg)}.abar.low .pillb{background:var(--s2);color:var(--fg)}#alertbar{display:flex;flex-direction:column;gap:8px}
 .al{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-radius:14px;padding:12px 14px;border:1px solid var(--s3);background:var(--s1);margin-bottom:8px}.al.red{background:var(--redBg);border-color:#FCA5A5}.al.yel{background:var(--yelBg);border-color:#FCD34D}.al b,.al small{display:block}.al small{color:var(--mut)}#caralerts:empty,#alertbar:empty{display:none}
 .hero2{display:flex;gap:12px;align-items:center;background:var(--s1);border:1.5px solid;border-radius:16px;padding:16px}.hero2 i{width:18px;height:18px;border-radius:9px}.hero2 h2{font-size:19px}.hero2 small{color:var(--mut);font-size:13.5px}
 .sysg{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:4px 18px}.sysg>div{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--s3)}.sysg span:not(.chip){flex:1;display:flex;flex-direction:column}.sysg small{color:var(--mut);font-size:12.5px}
@@ -314,7 +314,7 @@ const ICONS = {
 };
 function ic(name, size = 20) { const t = document.createElement('template'); t.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>'; return t.content.firstChild; }
 let toastT;
-function toast(t) { let el = $('.toast'); if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.body.append(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); }
+function toast(t, ms) { let el = $('.toast'); if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.body.append(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms || 2600); }
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, '')); return isFinite(n) && n > 0 ? n : 0; };
 const money = (n) => Math.round(n).toLocaleString('ru-RU') + ' ₸';
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -627,7 +627,7 @@ function updateRail() {
   for (const [k, el] of Object.entries(railEls)) el.classList.toggle('on', view === 'chats' ? k === queue : k === view);
   const hotIn = (q2) => all.filter((r) => qOf(r) === q2 && inCity(r) && (needsReply(r) || unread(r) > 0)).length;
   for (const q2 of ['stock', 'order', 'support']) { const el = railEls[q2]; if (!el) continue; el.querySelector('.badge')?.remove(); const n = hotIn(q2); if (n) el.append(h('span', { class: 'badge', text: String(n) })); }
-  alertsNew = alerts.filter((a) => a.state === 'new' && a.lvl !== 'low' && inCity(a)).length;
+  alertsNew = alerts.filter((a) => a.state === 'new' && inCity(a)).length;
   const dEl = railEls.cars; if (dEl) { dEl.querySelector('.badge')?.remove(); if (alertsNew) dEl.append(h('span', { class: 'badge', text: String(alertsNew) })); }
   const sEl = railEls.subs, sN = subsHot().length; if (sEl) { sEl.querySelector('.badge')?.remove(); if (sN) sEl.append(h('span', { class: 'badge', text: String(sN) })); }
   const n = all.filter((r) => inCity(r) && (needsReply(r) || unread(r) > 0)).length;
@@ -1839,7 +1839,7 @@ async function renderHome() {
   const { data: o, error } = await SB.rpc('admin_overview'); if (view !== 'home') return;
   if (error || !o) { put(box, failBox(renderHome)); return; }
   const wait = all.filter((r) => inCity(r) && needsReply(r) && !snoozed(r)).sort((a, b) => (lastTalk(a)?.at || 0) - (lastTalk(b)?.at || 0));
-  const alarms = alerts.filter((a) => a.state === 'new' && a.lvl === 'red');
+  const alarms = alerts.filter((a) => a.state === 'new' && a.lvl !== 'low').sort((a, b) => (a.lvl === 'red' ? 0 : 1) - (b.lvl === 'red' ? 0 : 1));
   const tile = (n, label, sub, to, tone) => h('button', { class: 'tile ' + (tone || ''), type: 'button', onclick: to }, h('b', { text: String(n) }), h('span', { text: label }), h('small', { text: sub || '' }));
   const max = Math.max(1, ...(o.days || []).map((d) => d.n));
   put(box, isAdmin() ? h('div', { id: 'subsBar' }, subsBar()) : null,
@@ -1851,7 +1851,7 @@ async function renderHome() {
     h('div', { class: 'two' },
       h('section', { class: 'panel' }, h('h2', { text: 'Сделать в первую очередь' }),
         alarms.length || wait.length ? null : h('div', { class: 'empty', style: 'padding:22px', text: 'Срочного ничего нет' }),
-        alarms.slice(0, 5).map((a) => h('button', { class: 'line', type: 'button', onclick: () => openCar(a.car_id, a.user_id) }, h('i', { style: 'background:var(--red)' }), h('span', {}, h('b', { text: a.title }), h('small', { text: a.car + (a.name ? ' · ' + a.name : '') })), h('small', { text: ago(Date.parse(a.last_at)) }))),
+        alarms.slice(0, 5).map((a) => h('button', { class: 'line', type: 'button', onclick: () => openCar(a.car_id, a.user_id) }, h('i', { style: 'background:' + LVL[a.lvl][2] }), h('span', {}, h('b', { text: a.title + (a.info ? ': ' + a.info.t : '') }), h('small', { text: a.car + (a.name ? ' · ' + a.name : '') })), h('small', { text: ago(Date.parse(a.last_at)) }))),
         wait.slice(0, 8).map((r) => h('button', { class: 'line', type: 'button', onclick: () => { queue = qOf(r); openChat(r.id); } }, h('i', { style: 'background:var(--org)' }), h('span', {}, h('b', { text: (r.clientName || 'Клиент') + ' · №' + r.num }), h('small', { text: preview(r) })), h('small', { style: 'color:var(--redT)', text: waitTxt(lastTalk(r)?.at || r.createdAt) })))),
       h('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:0' },
         h('section', { class: 'panel' }, h('h2', { text: 'Заявки за 14 дней' }),
@@ -1870,9 +1870,14 @@ async function loadAlerts() {
   const ids = [...new Set((data || []).map((a) => a.user_id))]; const pm = {};
   for (let i = 0; i < ids.length; i += 100) { const { data: p } = await SB.from('profiles').select('id,first_name,last_name,phone,city').in('id', ids.slice(i, i + 100)); for (const x of p || []) pm[x.id] = x; }
   const next = (data || []).map((a) => { const p = pm[a.user_id] || {}; return { ...a, name: [p.first_name, p.last_name].filter(Boolean).join(' '), phone: p.phone || '', city: p.city || '' }; });
-  const key = (a) => a.user_id + a.car_id + a.key + a.trip_id;
-  if (loadAlerts.seen) for (const a of next) if (a.lvl === 'red' && a.state === 'new' && !loadAlerts.seen.has(key(a)) && inCity(a)) { beep(); toast('Тревога: ' + a.title + ' · ' + a.car); try { if (window.Notification && Notification.permission === 'granted') { const n = new Notification('Тревога: ' + a.title, { body: a.car + (a.name ? ' · ' + a.name : '') }); n.onclick = () => { window.focus(); openCar(a.car_id, a.user_id); n.close(); }; } } catch { /* */ } }
-  loadAlerts.seen = new Set(next.filter((a) => a.state === 'new').map(key)); alerts = next; updateRail();
+  const key = (a) => a.user_id + a.car_id + a.key + a.title.includes('(ожидающая)') + a.state_at; loadAlerts.wait ||= {};   // та же ошибка в следующей поездке не звенит снова; ожидающая стала настоящей или вернулась после «Решено» — звенит
+  const fresh = (a) => a.state === 'new' && a.key.startsWith('dtc:') && !a.info && Date.now() - (loadAlerts.wait[key(a)] ||= Date.now()) < 12000;   // расшифровка приходит на пару секунд позже самой ошибки
+  if (loadAlerts.seen) for (const a of next) if (a.state === 'new' && !loadAlerts.seen.has(key(a)) && !fresh(a) && inCity(a)) {
+    const head = (a.lvl === 'red' ? 'Срочно: ' : '') + a.title + ' · ' + a.car, body = [a.name, a.info ? a.info.t : a.why, a.info?.causes?.[0] ? 'Похоже на: ' + a.info.causes[0] : ''].filter(Boolean).join('. ');
+    if (a.lvl !== 'low') beep(); toast(head + (a.info ? '. ' + a.info.t : ''), 9000);
+    try { if (window.Notification && Notification.permission === 'granted') { const n = new Notification(head, { body, tag: key(a), silent: a.lvl === 'low' }); n.onclick = () => { window.focus(); openCar(a.car_id, a.user_id); n.close(); }; } } catch { /* */ } }
+  if (loadAlerts.seen && next.some(fresh)) setTimeout(loadAlerts, 12500);
+  loadAlerts.seen = new Set(next.filter((a) => a.state === 'new' && !(loadAlerts.seen && fresh(a))).map(key)); alerts = next; updateRail();
   if (view === 'cars') { drawAlertBar(); if (!verdictDirty) loadCars(true); }
 }
 function openCar(car_id, user_id) { carSel = { car_id, user_id }; carQ = ''; goTo('cars'); }
@@ -1888,8 +1893,8 @@ function renderCars() {
   drawAlertBar(); loadCars(); drawCar();
 }
 function drawAlertBar() {
-  const el = $('#alertbar'); if (!el) return; const a = alerts.filter((x) => x.state === 'new' && x.lvl === 'red' && inCity(x));
-  put(el, a.length ? h('div', { class: 'abar' }, h('b', { text: 'Срочно: ' + a.length }), a.slice(0, 4).map((x) => h('button', { class: 'pillb', type: 'button', onclick: () => { carSel = { car_id: x.car_id, user_id: x.user_id }; loadCars(true); drawCar(); } }, x.title + ' · ' + x.car))) : null);
+  const el = $('#alertbar'); if (!el) return; const nw = alerts.filter((x) => x.state === 'new' && inCity(x));
+  put(el, [['red', 'Срочно'], ['yel', 'Проверить'], ['low', 'Заметили, пока наблюдаем']].map(([l, t]) => { const a = nw.filter((x) => x.lvl === l); return a.length ? h('div', { class: 'abar ' + l }, h('b', { text: t + ': ' + a.length }), a.slice(0, 4).map((x) => h('button', { class: 'pillb', type: 'button', onclick: () => { carSel = { car_id: x.car_id, user_id: x.user_id }; loadCars(true); drawCar(); } }, x.title + ' · ' + x.car + (x.name ? ' · ' + x.name : '')))) : null; }));
 }
 let carReq = 0;
 async function loadCars(quiet, more) {
@@ -1904,7 +1909,7 @@ async function loadCars(quiet, more) {
 }
 function drawCarAlerts() {
   const el = $('#caralerts'); if (!el || !carSel) return; const mine = alerts.filter((a) => a.car_id === carSel.car_id && a.user_id === carSel.user_id);
-  put(el, mine.map((a) => h('div', { class: 'al ' + a.lvl }, h('div', { style: 'flex:1;min-width:180px' }, h('b', { text: a.title }), h('small', { text: a.why }), h('small', { text: 'Впервые ' + dt(a.first_at) + (a.n > 1 ? ' · в поездках: ' + a.n : '') + (a.state === 'taken' ? ' · в работе: ' + (a.by_name || '') : '') })),
+  put(el, mine.map((a) => h('div', { class: 'al ' + a.lvl }, h('div', { style: 'flex:1;min-width:180px' }, h('b', { text: a.title + (a.info ? ': ' + a.info.t : '') }), h('small', { text: a.why }), a.info?.causes?.length ? h('p', { style: 'margin:6px 0' }, h('b', { style: 'display:inline', text: 'Похоже на: ' }), a.info.causes.slice(0, 3).join('; ') + '.') : null, a.info ? h('small', { text: 'Это предварительно, по базе ошибок. Точно скажет проверка.' }) : null, h('small', { text: 'Впервые ' + dt(a.first_at) + (a.n > 1 ? ' · в поездках: ' + a.n : '') + (a.state === 'taken' ? ' · в работе: ' + (a.by_name || '') : '') })),
     a.state === 'new' ? h('button', { class: 'pillb', type: 'button', onclick: () => setAlert(a, 'taken') }, 'Взять в работу') : null, h('button', { class: 'pillb g', type: 'button', onclick: () => setAlert(a, 'done') }, 'Решено'))));
 }
 /* Осмотр: мастер отмечает узлы — они загораются у клиента на главной */
