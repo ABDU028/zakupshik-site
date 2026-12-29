@@ -1938,7 +1938,7 @@ function inspPanel(sc, dc) {
 const mss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const VD = { ok: ['c-grn', 'Норма'], watch: ['c-yel', 'Не норма'], info: ['', 'Без оценки'] };
 const vchip = (l) => h('span', { class: 'chip ' + VD[l || 'info'][0], text: VD[l || 'info'][1] });
-const nf2 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU').replace('-', '−'), isCyl = (n) => /^Цилиндр \d/.test(n);
+const nf2 = (v) => ((Math.round(v * 10) || 0) / 10).toLocaleString('ru-RU').replace('-', '−'), isCyl = (n) => /^Цилиндр \d/.test(n);
 const avgIn = (p, a, b) => { let n = 0, s = 0; for (const x of p) if (x[0] >= a && x[0] <= b) { s += x[1]; n++; } return n ? s / n : null; };
 function nearP(p, t, tol) { let lo = 0, hi = p.length - 1; if (hi < 0 || t == null) return null; while (lo < hi) { const m = (lo + hi) >> 1; if (p[m][0] < t) lo = m + 1; else hi = m; } const c = lo > 0 && Math.abs(p[lo - 1][0] - t) < Math.abs(p[lo][0] - t) ? p[lo - 1] : p[lo]; return Math.abs(c[0] - t) <= tol ? c[1] : null; }
 // что рисовать у графика по цилиндрам: сами линии, отклонение каждого от среднего или две группы
@@ -1973,7 +1973,7 @@ function tripChart(c, S) {
     // средние по видимому участку: сравнить цилиндры или две линии
     const a = S.B != null ? Math.min(S.A, S.B) : S.v0, b = S.B != null ? Math.max(S.A, S.B) : S.v1, u = c.u === '%' || c.u === '°' ? c.u : ' ' + c.u;
     if (isCyl(c.s[0].n) || S.B != null) { const m = V.s.map((x) => [x.n, avgIn(x.p, a, b)]).filter((x) => x[1] != null); const w = S.B != null ? 'Между линиями в среднем: ' : S.v1 - S.v0 < S.T - 1 ? 'На этом участке в среднем: ' : 'В среднем за поездку: '; const gr = S.cyl.mode === 'grp' && isCyl(c.s[0].n);
-      sum.textContent = m.length ? w + m.map((x) => x[0].replace('Цилиндр ', '') + ': ' + (V.dif && x[1] > 0 ? '+' : '') + nf2(x[1]) + u).join(', ') + (m.length > 1 && (gr || isCyl(c.s[0].n)) && !V.dif ? '. Разница ' + nf2(Math.max(...m.map((x) => x[1])) - Math.min(...m.map((x) => x[1]))) + u : '') : ''; } else sum.textContent = '';
+      sum.textContent = m.length ? w + m.map((x) => x[0].replace('Цилиндр ', '') + ': ' + (V.dif && x[1] >= .05 ? '+' : '') + nf2(x[1]) + u).join(', ') + (m.length > 1 && (gr || isCyl(c.s[0].n)) && !V.dif ? '. Разница ' + nf2(Math.max(...m.map((x) => x[1])) - Math.min(...m.map((x) => x[1]))) + u : '') : ''; } else sum.textContent = '';
   };
   S.paint.push(paint); S.tick.push(tick); lineOn(plot, S);
   return h('div', { class: 'tc', id: 'tc-' + c.id }, h('div', { class: 'tch' }, vchip(c.lvl), h('b', { text: c.t + (c.u ? ', ' + c.u : '') }), !c.vd || c.lvl === 'info' ? h('small', { text: c.say }) : null), c.vd ? h('p', { class: 'tcv ' + (c.lvl || ''), text: c.vd }) : null,
