@@ -1949,7 +1949,7 @@ async function openTrip(sc, t) {
   if (error || !v?.ch) { put(box, h('div', { class: 'panel' }, back), failBox(() => openTrip(sc, t))); return; }
   const sync = [], gs = [...new Set(v.ch.map((c) => c.g))], bad = v.ch.filter((c) => c.lvl === 'watch');
   put(box, h('div', { class: 'panel' }, back, h('h2', { style: 'font-size:20px', text: 'Поездка ' + dt(v.at) }), h('small', { style: 'color:var(--mut)', text: v.min + ' мин · ' + String(v.km).replace('.', ',') + ' км' + (v.amb != null ? ' · на улице ' + v.amb + ' °C' : '') }), h('p', { style: 'margin:0', text: v.note }),
-    h('p', { style: 'margin:0;font-weight:700;color:var(' + (bad.length ? '--yelT' : '--grnT') + ')', text: bad.length ? 'Обратить внимание: ' + bad.map((c) => c.t.toLowerCase()).join(', ') : 'На графиках отклонений не видно' })),
+    h('p', { style: 'margin:0;font-weight:700;color:var(' + (bad.length ? '--yelT' : '--grnT') + ')', text: bad.length ? 'Обратить внимание: ' + bad.map((c) => c.t.toLowerCase()).join(', ') : 'На графиках отклонений не видно' }), v.miss ? h('small', { style: 'color:var(--mut)', text: v.miss + ' Полный набор есть в поездках от 5 минут.' }) : null),
     gs.map((g) => h('section', { class: 'panel' }, h('h2', { text: g }), v.ch.filter((c) => c.g === g).map((c) => tripChart(c, Math.max(v.T, 1), v.ev, sync)))));
 }
 let carDraw = 0;
