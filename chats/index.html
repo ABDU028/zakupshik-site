@@ -40,6 +40,7 @@ svg{flex-shrink:0}
 .lh{padding:14px 14px 8px;display:flex;flex-direction:column;gap:10px}
 .lh h1{margin:0;font-size:21px;font-weight:800;display:flex;justify-content:space-between;align-items:baseline}
 .lh h1 small{font-size:12px;color:var(--mut);font-weight:600}
+.tc{display:flex;flex-direction:column;gap:5px;padding:12px 0;border-top:1px solid var(--s3)}.tc:first-of-type{border-top:0}.tc small{color:var(--mut);font-size:13px}.tcw{display:flex;gap:8px}.tcy{width:44px;flex-shrink:0;display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:12px;color:var(--mut);line-height:1;height:150px}.tcp{position:relative;flex:1;min-width:0;height:150px;touch-action:pan-y;cursor:crosshair}.tcp svg{width:100%;height:150px;display:block;overflow:visible}.tcx{display:none;position:absolute;top:0;bottom:0;width:1px;background:var(--fg);pointer-events:none}.tct{display:flex;justify-content:space-between;padding-left:52px;font-size:12px;color:var(--mut)}.tcl{display:flex;flex-wrap:wrap;gap:4px 14px;padding-left:52px;font-size:13px;min-height:20px;font-variant-numeric:tabular-nums}.tcl i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .search{height:40px;border-radius:12px;border:0;background:var(--s2);padding:0 14px;width:100%}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg button{height:30px;padding:0 11px;border:0;border-radius:15px;background:var(--s2);color:var(--mut);font-weight:700;font-size:12.5px}
@@ -1924,6 +1925,33 @@ function inspPanel(sc, dc) {
   draw();
   return h('section', { class: 'panel' }, h('h2', { text: 'Осмотр машины' }), h('small', { style: 'color:var(--mut)', text: 'Отметьте после осмотра. Узел «Сделать» загорится у клиента оранжевым, «Срочно» красным.' }), pic, rows, note, h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, go, last ? h('small', { style: 'color:var(--mut)', text: 'Прошлый осмотр: ' + last.by_name + ' · ' + dt(last.created_at) }) : null));
 }
+/* Одна поездка: все графики. Наводишь на любой — на всех видно, что было в эту секунду */
+const mss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+function tripChart(c, T, ev, sync) {
+  const H = 150, W = 1000, X = (t) => t / T * W, Y = (v) => H - (Math.min(Math.max(v, c.lo), c.hi) - c.lo) / (c.hi - c.lo) * H, nf = (v) => (Math.round(v * 100) / 100).toLocaleString('ru-RU');
+  const draw = (x) => c.dots ? x.p.map((p) => `<line x1="${X(p[0]).toFixed(1)}" x2="${X(p[0]).toFixed(1)}" y1="${Y(p[1]).toFixed(1)}" y2="${Y(p[1]).toFixed(1)}" stroke="${x.c}" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join('')
+    : `<polyline fill="none" stroke="${x.c}" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${x.p.map((p) => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>`;
+  const ticks = [c.hi, (c.hi + c.lo) / 2, c.lo];
+  const plot = h('div', { class: 'tcp' }); plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` + (c.band ? `<rect x="0" width="${W}" y="${Y(c.band[1])}" height="${Y(c.band[0]) - Y(c.band[1])}" fill="#16A34A" opacity=".12"/>` : '') + ticks.map((v) => `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#D1D5DB" vector-effect="non-scaling-stroke"/>`).join('') + c.s.map(draw).join('') + '</svg><i class="tcx"></i>';
+  const now = h('div', { class: 'tcl' }), cur = plot.lastChild;
+  const at = (t) => { cur.style.display = t == null ? 'none' : 'block'; if (t != null) cur.style.left = t / T * 100 + '%';
+    put(now, c.s.map((x) => { let v = ''; if (t != null) { const p = x.p.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a); if (Math.abs(p[0] - t) < Math.max(20, T / 60)) v = ' ' + nf(p[1]); } return h('span', {}, h('i', { style: 'background:' + x.c }), x.n + v); }), t != null ? h('b', { text: mss(t) }) : null); };
+  at(null); sync.push(at);
+  const mv = (e) => { const r = plot.getBoundingClientRect(); const t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * T; sync.forEach((f) => f(t)); };
+  plot.addEventListener('pointermove', mv); plot.addEventListener('pointerdown', mv); plot.addEventListener('pointerleave', () => sync.forEach((f) => f(null)));
+  return h('div', { class: 'tc' }, h('div', { style: 'display:flex;gap:8px;align-items:baseline;flex-wrap:wrap' }, h('b', { style: 'flex:1;min-width:150px', text: c.t + (c.u ? ', ' + c.u : '') }), h('small', { style: c.lvl === 'watch' ? 'color:var(--yelT);font-weight:700' : '', text: c.say })), c.why ? h('small', { text: c.why }) : null,
+    h('div', { class: 'tcw' }, h('div', { class: 'tcy' }, ticks.map((v) => h('span', { text: Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('ru-RU') : nf(Math.round(v * 10) / 10) }))), plot), h('div', { class: 'tct' }, [0, .25, .5, .75, 1].map((k) => h('span', { text: mss(T * k) }))), now);
+}
+async function openTrip(sc, t) {
+  const box = $('#cardetail'); if (!box) return; const my = ++carDraw; put(box, loading()); box.scrollTop = 0;
+  const { data: r, error } = await SB.functions.invoke('catalog', { body: { action: 'dtrip', car_id: sc.car_id, user_id: sc.user_id, trip_id: t.id, full: true } });
+  if (my !== carDraw || !$('#cardetail')) return; const v = r?.trip; const back = h('button', { class: 'pillb', type: 'button', onclick: () => drawCar() }, '← К машине');
+  if (error || !v?.ch) { put(box, h('div', { class: 'panel' }, back), failBox(() => openTrip(sc, t))); return; }
+  const sync = [], gs = [...new Set(v.ch.map((c) => c.g))], bad = v.ch.filter((c) => c.lvl === 'watch');
+  put(box, h('div', { class: 'panel' }, back, h('h2', { style: 'font-size:20px', text: 'Поездка ' + dt(v.at) }), h('small', { style: 'color:var(--mut)', text: v.min + ' мин · ' + String(v.km).replace('.', ',') + ' км' + (v.amb != null ? ' · на улице ' + v.amb + ' °C' : '') }), h('p', { style: 'margin:0', text: v.note }),
+    h('p', { style: 'margin:0;font-weight:700;color:var(' + (bad.length ? '--yelT' : '--grnT') + ')', text: bad.length ? 'Обратить внимание: ' + bad.map((c) => c.t.toLowerCase()).join(', ') : 'На графиках отклонений не видно' })),
+    gs.map((g) => h('section', { class: 'panel' }, h('h2', { text: g }), v.ch.filter((c) => c.g === g).map((c) => tripChart(c, Math.max(v.T, 1), v.ev, sync)))));
+}
 let carDraw = 0;
 async function drawCar() {
   const box = $('#cardetail'); if (!box) return; $('#md')?.classList.toggle('open', !!carSel); verdictDirty = false;
@@ -1960,7 +1988,7 @@ async function drawCar() {
       H.findings.map((f) => h('details', { class: 'fd', open: true }, h('summary', {}, chip(LVL[f.lvl][0], LVL[f.lvl][1]), h('b', { text: ' ' + f.title })), f.why ? h('p', { text: f.why }) : null, ol('Возможные причины, от частой к редкой', f.causes), ol('Что проверить, от простого к сложному', f.checks), f.conf ? h('small', { text: 'Уверенность: ' + f.conf }) : null))) : h('section', { class: 'panel' }, h('b', { text: 'Отклонений не нашли' })),
     inspPanel(sc, dc),
     h('section', { class: 'panel' }, h('h2', { text: 'Заключение мастера' }), h('small', { style: 'color:var(--mut)', text: 'Причины выше видит только сотрудник. Клиент видит то, что вы напишете здесь.' }), lvl, ta, h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, save, H.verdict ? h('small', { style: 'color:var(--mut)', text: H.verdict.by + ' · ' + dt(H.verdict.at) }) : null)),
-    h('section', { class: 'panel' }, h('h2', { text: 'Поездки' }), H.trips.slice(0, 60).map((t) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:' + (t.flag ? 'var(--yel)' : 'var(--grn)') }), h('span', {}, h('b', { text: dt(t.at) }), h('small', { text: t.kind + ' · ' + t.min + ' мин · ' + (t.moved ? String(t.km).replace('.', ',') + ' км' : 'стояла') })), h('button', { class: 'pillb', type: 'button', onclick: () => csv(t) }, 'Excel')))));
+    h('section', { class: 'panel' }, h('h2', { text: 'Поездки' }), H.trips.slice(0, 60).map((t) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:' + (t.flag ? 'var(--yel)' : 'var(--grn)') }), h('span', {}, h('b', { text: dt(t.at) }), h('small', { text: t.kind + ' · ' + t.min + ' мин · ' + (t.moved ? String(t.km).replace('.', ',') + ' км' : 'стояла') })), h('button', { class: 'pillb a', type: 'button', onclick: () => openTrip(sc, t) }, 'Графики'), h('button', { class: 'pillb', type: 'button', onclick: () => csv(t) }, 'Excel')))));
   drawCarAlerts();
 }
 
