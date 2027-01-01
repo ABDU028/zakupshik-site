@@ -40,10 +40,11 @@
     return '';
   }
   z.start = start;
-  z.connect = async () => {
+  // again: то же устройство после обрыва, без нового выбора
+  z.connect = async (again) => {
     try {
-      dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
-      say('Подключаюсь…'); dev.addEventListener('gattserverdisconnected', () => { z.on = false; wr = null; got?.(''); say('Связь пропала'); });
+      if (!(again === true && dev)) dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
+      say('Подключаюсь…'); dev.ongattserverdisconnected = () => { z.on = false; wr = null; got?.(''); say('Связь пропала'); z.ondrop?.(); };
       const g = await dev.gatt.connect(); let nt = null, w = null;
       for (const s of await g.getPrimaryServices()) { const ch = await s.getCharacteristics(); const n = ch.find((c) => c.properties.notify || c.properties.indicate), k = ch.find((c) => c.properties.write || c.properties.writeWithoutResponse); if (n && k) { nt = n; w = k; break; } }
       if (!w) { say('Это не тот адаптер'); return; }
