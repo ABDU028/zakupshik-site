@@ -238,7 +238,18 @@ button.line:hover b{color:var(--acc)}.line i,.mdrow i,.sysg i,.hero2 i{width:10p
 .kvr{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}.kvr span{color:var(--mut)}.kvr b{text-align:right}
 .bars{display:flex;align-items:flex-end;gap:5px;height:126px}.bars span{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-width:0}.bars i{width:100%;max-width:26px;background:var(--acc);border-radius:5px 5px 2px 2px}.bars em{font:700 11px Manrope,sans-serif;color:var(--fg)}.bars small{font-size:11px;color:var(--mut)}
 .md{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.mdl{background:var(--s1);border:1px solid var(--s3);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;max-height:calc(100vh - 44px)}
-.mdrows{overflow-y:auto;display:flex;flex-direction:column;gap:2px}.mdrow{display:flex;gap:10px;align-items:center;text-align:left;border:0;background:transparent;border-radius:11px;padding:10px;width:100%}.mdrow:hover{background:var(--s2)}.mdrow.on{background:var(--accS)}.mdrow span:not(.chip):not(.av){flex:1;min-width:0;display:flex;flex-direction:column}.mdrow small{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdrows{overflow-y:auto;display:flex;flex-direction:column;gap:2px}.mdrow{display:flex;gap:10px;align-items:center;text-align:left;border:0;background:transparent;border-radius:11px;padding:10px;width:100%}.mdrow:hover{background:var(--s2)}
+.mdrow small.why{color:var(--fg);font-weight:700;white-space:normal}
+.ctabs{display:flex;flex:none;gap:8px;margin-bottom:14px;overflow-x:auto;padding-bottom:2px}
+.ctab{appearance:none;flex:none;display:flex;gap:8px;align-items:center;min-height:42px;padding:0 14px;border:1px solid var(--s3);border-radius:12px;background:var(--s1);color:var(--fg);font:800 14px Manrope,system-ui,sans-serif;cursor:pointer}
+.ctab[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.ctab em{font-style:normal;font-size:12px;border-radius:8px;padding:1px 8px;background:var(--s3);color:var(--fg)}
+.ctab em.r{background:var(--redBg);color:var(--redT)}
+.ctab em.y{background:var(--yelBg);color:var(--yelT)}
+.csub{display:flex;flex:none;gap:18px;border-bottom:1px solid var(--s3);overflow-x:auto}
+.csub button{appearance:none;border:0;background:none;padding:10px 0;font:800 14px Manrope,system-ui,sans-serif;color:var(--mut);cursor:pointer;flex:none}
+.csub button[aria-pressed=true]{color:var(--acc);box-shadow:inset 0 -3px var(--acc)}
+.cpane{display:flex;flex-direction:column;gap:14px;min-width:0}.mdrow.on{background:var(--accS)}.mdrow span:not(.chip):not(.av){flex:1;min-width:0;display:flex;flex-direction:column}.mdrow small{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mdd{display:flex;flex-direction:column;gap:12px;min-width:0}.mback{display:none;align-self:flex-start}
 .abar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--redBg);color:var(--redT);border-radius:14px;padding:10px 14px}.abar .pillb{background:var(--s1);color:var(--redT)}.abar.yel{background:var(--yelBg);color:var(--yelT)}.abar.yel .pillb{color:var(--yelT)}.abar.low{background:var(--s1);border:1px solid var(--s3);color:var(--fg)}.abar.low .pillb{background:var(--s2);color:var(--fg)}#alertbar{display:flex;flex-direction:column;gap:8px}
 .al{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-radius:14px;padding:12px 14px;border:1px solid var(--s3);background:var(--s1);margin-bottom:8px}.al.red{background:var(--redBg);border-color:#FCA5A5}.al.yel{background:var(--yelBg);border-color:#FCD34D}.al b,.al small{display:block}.al small{color:var(--mut)}#caralerts:empty,#alertbar:empty{display:none}
@@ -1863,7 +1874,7 @@ async function renderHome() {
 const kv = (k, v) => h('div', { class: 'kvr' }, h('span', { text: k }), h('b', { text: String(v ?? '—') }));
 
 /* ===================== Машины: тревоги, здоровье, отчёты, заключение ===================== */
-let alerts = [], carQ = '', carSel = null, carList = null, carTotal = 0, carDays = 30, verdictDirty = false;
+let carTab = 'call', carCounts = {}, carView = 'now', alerts = [], carQ = '', carSel = null, carList = null, carTotal = 0, carDays = 30, verdictDirty = false;
 async function loadAlerts() {
   const { data, error } = await SB.from('obd_alerts').select('*').neq('state', 'done').order('last_at', { ascending: false }).limit(500);
   if (error) return;
@@ -1878,7 +1889,7 @@ async function loadAlerts() {
     try { if (window.Notification && Notification.permission === 'granted') { const n = new Notification(head, { body, tag: key(a), silent: a.lvl === 'low' }); n.onclick = () => { window.focus(); openCar(a.car_id, a.user_id); n.close(); }; } } catch { /* */ } }
   if (loadAlerts.seen && next.some(fresh)) setTimeout(loadAlerts, 12500);
   loadAlerts.seen = new Set(next.filter((a) => a.state === 'new' && !(loadAlerts.seen && fresh(a))).map(key)); alerts = next; updateRail();
-  if (view === 'cars') { drawAlertBar(); if (!verdictDirty) loadCars(true); }
+  if (view === 'cars') { drawCarAlerts(); if (!verdictDirty) loadCars(true); }
 }
 function openCar(car_id, user_id) { carSel = { car_id, user_id }; carQ = ''; goTo('cars'); }
 // «Решено»: спрашиваем, что сделали. Из ответов растёт база ремонтов, сервер сам проверит по следующим поездкам, помогло ли
@@ -1894,26 +1905,50 @@ async function setAlert(a, state) {
   if (error) { toast('Не сохранилось. Попробуйте ещё раз'); return; }
   toast(state === 'done' ? 'Решено. Повторится — тревога появится снова' : 'Взято в работу'); await loadAlerts(); drawCarAlerts();
 }
+const CAR_TABS = [['call', 'Надо позвонить', 'r'], ['say', 'Жалобы', 'y'], ['sleep', 'Уснули', 'y'], ['watch', 'Наблюдаем', ''], ['all', 'Все', '']];
+const CAR_EMPTY = { call: 'Звонить никому не нужно', say: 'Жалоб нет', sleep: 'Все машины на связи', watch: 'Наблюдать пока не за кем', all: 'Машин нет' };
+function drawCarTabs() {
+  const el = $('#cartabs'); if (!el) return;
+  put(el, CAR_TABS.map(([k, t, c]) => h('button', { type: 'button', class: 'ctab', 'aria-pressed': String(!carQ && carTab === k), onclick: () => { carTab = k; carQ = ''; const q2 = $('#carsearch'); if (q2) q2.value = ''; drawCarTabs(); loadCars(); } }, t, carCounts[k] != null ? h('em', { class: carCounts[k] ? c : '', text: String(carCounts[k]) }) : null)));
+}
 function renderCars() {
-  const search = h('input', { class: 'search', type: 'search', placeholder: 'Поиск: имя, телефон, машина, VIN', 'aria-label': 'Поиск машины', value: carQ, oninput: debounce((e) => { carQ = e.target.value.trim(); loadCars(); }, 300) });
-  page('cars', 'Машины', 'Здоровье, тревоги и отчёты по всем машинам с адаптером', null, h('div', { id: 'alertbar' }),
+  const search = h('input', { id: 'carsearch', class: 'search', type: 'search', placeholder: 'Поиск: имя, телефон, машина, VIN', 'aria-label': 'Поиск машины', value: carQ, oninput: debounce((e) => { carQ = e.target.value.trim(); drawCarTabs(); loadCars(); }, 300) });
+  page('cars', 'Машины', 'Здоровье, жалобы и тревоги по всем машинам с адаптером', null, h('div', { id: 'cartabs', class: 'ctabs', role: 'group', 'aria-label': 'Какие машины показать' }),
     h('div', { class: 'md' + (carSel ? ' open' : '') , id: 'md' }, h('section', { class: 'mdl' }, search, h('div', { id: 'carlist', class: 'mdrows' }, loading())), h('section', { class: 'mdd', id: 'cardetail' })));
-  drawAlertBar(); loadCars(); drawCar();
+  drawCarTabs(); loadCars(); drawCar();
 }
-function drawAlertBar() {
-  const el = $('#alertbar'); if (!el) return; const nw = alerts.filter((x) => x.state === 'new' && inCity(x));
-  put(el, [['red', 'Срочно'], ['yel', 'Проверить'], ['low', 'Заметили, пока наблюдаем']].map(([l, t]) => { const a = nw.filter((x) => x.lvl === l); return a.length ? h('div', { class: 'abar ' + l }, h('b', { text: t + ': ' + a.length }), a.slice(0, 4).map((x) => h('button', { class: 'pillb', type: 'button', onclick: () => { carSel = { car_id: x.car_id, user_id: x.user_id }; loadCars(true); drawCar(); } }, x.title + ' · ' + x.car + (x.name ? ' · ' + x.name : '')))) : null; }));
-}
+const daysAgo = (x) => Math.floor((Date.now() - Date.parse(x)) / 864e5);
 let carReq = 0;
 async function loadCars(quiet, more) {
   const box = $('#carlist'); if (!box) return; const my = ++carReq; if (!quiet && !more) put(box, loading());
-  const { data, error } = await SB.rpc('admin_cars', { q: carQ, lim: 60, off: more ? carList.length : 0 }); if (my !== carReq || !$('#carlist')) return;
+  const { data, error } = await SB.rpc('admin_cars', { q: carQ, lim: 60, off: more ? carList.length : 0, f: carQ ? 'all' : carTab, town: city || '' }); if (my !== carReq || !$('#carlist')) return;
   if (error) { put(box, failBox(() => loadCars())); return; }
-  carTotal = data.total; carList = more ? carList.concat(data.cars) : data.cars;
-  const list = carList.filter((c) => inCity(c));
-  put(box, list.length ? list.map((c) => { const l = c.red ? 'red' : c.yel ? 'yel' : c.low ? 'low' : 'ok'; return h('button', { type: 'button', class: 'mdrow' + (carSel?.car_id === c.car_id && carSel?.user_id === c.user_id ? ' on' : ''), onclick: () => { if (verdictDirty && !confirm('Заключение не сохранено. Уйти без сохранения?')) return; verdictDirty = false; carSel = { car_id: c.car_id, user_id: c.user_id }; loadCars(true); drawCar(); } },
-      h('i', { style: 'background:' + LVL[l][2] }), h('span', {}, h('b', { text: c.car || 'Машина' }), h('small', { text: c.name + (c.phone ? ' · ' + c.phone : '') }), h('small', { text: Date.now() - Date.parse(c.last) > 2 * 864e5 ? 'Не на связи ' + Math.round((Date.now() - Date.parse(c.last)) / 864e5) + ' дн.' : 'Поездка ' + ago(Date.parse(c.last)) })), chip(l === 'ok' ? 'Тревог нет' : LVL[l][0], LVL[l][1])); }) : h('div', { class: 'empty', text: carQ ? 'Ничего не нашлось' : 'Поездок с адаптера ещё нет' }),
+  carTotal = data.total; carList = more ? carList.concat(data.cars) : data.cars; carCounts = data.counts || {}; drawCarTabs();
+  put(box, carList.length ? carList.map((c) => { const l = c.red ? 'red' : c.yel ? 'yel' : c.low ? 'low' : c.sleep ? 'low' : 'ok';
+    const why = !carQ && carTab === 'sleep' ? 'Нет данных ' + daysAgo(c.last) + ' дн.' : c.why ? c.why + ', ' + dt(c.why_at) : c.sleep ? 'Нет данных ' + daysAgo(c.last) + ' дн.' : 'Последняя поездка ' + dt(c.last);
+    return h('button', { type: 'button', class: 'mdrow' + (carSel?.car_id === c.car_id && carSel?.user_id === c.user_id ? ' on' : ''), onclick: () => { if (verdictDirty && !confirm('Заключение не сохранено. Уйти без сохранения?')) return; carSel = { car_id: c.car_id, user_id: c.user_id }; carView = 'now'; loadCars(true); drawCar(); } },
+      h('i', { style: 'background:' + LVL[l][2] }), h('span', {}, h('b', { text: c.car || 'Машина' }), h('small', { text: c.name + (c.phone ? ' · ' + c.phone : '') }), h('small', { class: 'why', text: why }))); }) : h('div', { class: 'empty', text: carQ ? 'Ничего не найдено' : CAR_EMPTY[carTab] }),
     carList.length < carTotal ? h('button', { class: 'pillb', type: 'button', style: 'align-self:center;margin:10px', onclick: () => loadCars(true, true) }, 'Показать ещё · всего ' + carTotal) : null);
+}
+// клиент позвонил или написал: записываем — машина встаёт в «Надо позвонить» и «Жалобы»
+function sheetSay(sc) {
+  let kind = '';
+  const t = h('textarea', { class: 'inp', rows: '3', maxlength: '300', 'aria-label': 'Что говорит клиент', placeholder: 'Что говорит клиент: когда, на какой скорости' });
+  const kinds = h('div', { class: 'opts', role: 'group', 'aria-label': 'Что беспокоит' }, ['Дёргает', 'Тупит', 'Стук', 'Запах', 'Не заводится', 'Другое'].map((k) => h('button', { type: 'button', 'aria-pressed': 'false', onclick: (e) => { kind = k; for (const b of kinds.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }, k)));
+  sheet('Записать жалобу', [kinds, t], (close) => [
+    h('button', { class: 'pillb a', type: 'button', onclick: async (e) => { if (!kind) return toast('Выберите, что беспокоит'); const btn = e.currentTarget; btn.disabled = true; const { error } = await SB.rpc('obd_say_add', { u: sc.user_id, c: sc.car_id, w: kind, note: t.value.trim() }); if (error) { btn.disabled = false; toast('Не сохранилось. Попробуйте ещё раз'); return; } close(); toast('Жалоба записана'); await loadAlerts(); drawCarAlerts(); loadCars(true); } }, 'Записать')]);
+}
+async function quietCar(sc) {
+  const { error } = await SB.rpc('obd_quiet_add', { u: sc.user_id, c: sc.car_id }); if (error) return toast('Не сохранилось. Попробуйте ещё раз');
+  toast('Убрали из «Уснули». Если две недели не будет данных, вернётся'); carSel = null; drawCar(); loadCars(true);
+}
+// вкладка «Доктор»: что сервер уже выучил про эту машину
+function knowPanel(k) {
+  if (!k) return h('section', { class: 'panel' }, h('h2', { text: 'Что Доктор знает об этой машине' }), h('small', { style: 'color:var(--mut)', text: 'Не получилось загрузить' }));
+  return h('section', { class: 'panel' }, h('h2', { text: 'Что Доктор знает об этой машине' }),
+    kv('Изучил поездок', k.trips), k.since ? kv('Следит с', new Date(k.since).toLocaleDateString('ru-RU')) : null, kv('Датчиков под наблюдением', k.sensors), kv('Нашёл связей между датчиками', k.links),
+    k.fixes.length ? h('div', {}, h('h3', { text: 'Что делали с машиной' }), k.fixes.map((x) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:' + (x.helped === true ? 'var(--grn)' : x.helped === false ? 'var(--red)' : 'var(--s4)') }), h('span', {}, h('b', { text: x.what }), h('small', { text: dt(x.at) + ' · ' + x.title + ' · ' + (x.helped === true ? 'помогло' : x.helped === false ? 'не помогло' : 'проверяем по поездкам') }))))) : null,
+    k.closed.length ? h('div', {}, h('h3', { text: 'Что уже закрыто' }), k.closed.map((x) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:var(--grn)' }), h('span', {}, h('b', { text: x.title }), h('small', { text: (x.at ? dt(x.at) + ' · ' : '') + (x.by || '') }))))) : null);
 }
 function drawCarAlerts() {
   const el = $('#caralerts'); if (!el || !carSel) return; const mine = alerts.filter((a) => a.car_id === carSel.car_id && a.user_id === carSel.user_id);
@@ -2054,14 +2089,20 @@ async function drawCar() {
   const box = $('#cardetail'); if (!box) return; $('#md')?.classList.toggle('open', !!carSel); verdictDirty = false;
   if (!carSel) { put(box, h('div', { class: 'nochat', style: 'min-height:280px' }, ic('car', 40), h('b', { style: 'color:var(--fg)', text: 'Выберите машину' }), h('span', { text: 'Сверху те, где есть тревоги' }))); return; }
   const my = ++carDraw, sc = carSel; put(box, loading());
-  const [{ data: d, error }, { data: cl }, { data: dc }] = await Promise.all([SB.functions.invoke('catalog', { body: { action: 'dhealth', car_id: sc.car_id, user_id: sc.user_id, days: carDays } }), SB.rpc('admin_client', { uid: sc.user_id }), SB.functions.invoke('catalog', { body: { action: 'dcar', car_id: sc.car_id, user_id: sc.user_id } }).catch(() => ({ data: null }))]);
+  const [{ data: d, error }, { data: cl }, { data: dc }, { data: know }] = await Promise.all([SB.functions.invoke('catalog', { body: { action: 'dhealth', car_id: sc.car_id, user_id: sc.user_id, days: carDays } }), SB.rpc('admin_client', { uid: sc.user_id }), SB.functions.invoke('catalog', { body: { action: 'dcar', car_id: sc.car_id, user_id: sc.user_id } }).catch(() => ({ data: null })), SB.rpc('obd_know', { u: sc.user_id, c: sc.car_id })]);
   if (my !== carDraw || !$('#cardetail')) return;
   const car = (cl?.cars || []).find((c) => c.car_id === sc.car_id), p = cl?.profile || {}, H = d?.health;
   const back = h('button', { class: 'pillb mback', type: 'button', onclick: () => { carSel = null; drawCar(); loadCars(true); } }, '← К списку');
   const per = h('div', { class: 'opts' }, [[7, '7 дней'], [30, '30 дней'], [90, '90 дней']].map(([n, t]) => h('button', { type: 'button', 'aria-pressed': String(carDays === n), onclick: () => { carDays = n; drawCar(); } }, t)));
   const top = h('div', { class: 'panel' }, back, h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, h('div', { style: 'flex:1;min-width:200px' }, h('h2', { style: 'font-size:20px', text: car?.car || carList?.find((c) => c.car_id === sc.car_id)?.car || [dc?.car?.brand, dc?.car?.model, dc?.car?.year].filter(Boolean).join(' ') || 'Машина' }), h('button', { class: 'lnk', type: 'button', onclick: () => openClient(sc.user_id), text: (p.name || 'Клиент') + (p.phone ? ' · ' + p.phone : '') })),
-    p.phone ? h('a', { class: 'pillb', href: 'tel:' + p.phone }, 'Позвонить') : null, p.phone ? h('a', { class: 'pillb', href: waLink(p.phone), target: '_blank', rel: 'noopener' }, 'WhatsApp') : null), odoLine(dc), per);
-  if (error || !H) { put(box, top, h('div', { id: 'caralerts' }), inspPanel(sc, dc), error ? failBox(drawCar) : h('div', { class: 'empty', text: 'За этот период поездок нет. Выберите период больше.' })); drawCarAlerts(); return; }
+    p.phone ? h('a', { class: 'pillb', href: 'tel:' + p.phone }, 'Позвонить') : null, p.phone ? h('a', { class: 'pillb', href: waLink(p.phone), target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
+    h('button', { class: 'pillb a', type: 'button', onclick: () => sheetSay(sc) }, 'Записать жалобу'),
+    carList?.find((c) => c.car_id === sc.car_id && c.user_id === sc.user_id)?.sleep ? h('button', { class: 'pillb', type: 'button', onclick: () => quietCar(sc) }, 'Стоит, знаем') : null), odoLine(dc), per, h('div', { id: 'carsub', class: 'csub', role: 'group', 'aria-label': 'Раздел карточки' }));
+  // четыре вкладки карточки: панели лежат сразу все, показана одна — заключение не теряется при переключении
+  const show = () => { for (const b of $('#carsub')?.children || []) b.setAttribute('aria-pressed', String(b.dataset.k === carView)); for (const el of box.querySelectorAll('[data-v]')) el.hidden = el.dataset.v !== carView; };
+  const tabs = () => { put($('#carsub'), [['now', 'Сейчас'], ['doc', 'Доктор'], ['insp', 'Осмотр'], ['trips', 'Поездки']].map(([k, t]) => h('button', { type: 'button', 'data-k': k, onclick: () => { carView = k; show(); } }, t))); show(); };
+  const pane = (k, ...kids) => h('div', { class: 'cpane', 'data-v': k }, ...kids);
+  if (error || !H) { const none = () => error ? failBox(drawCar) : h('div', { class: 'empty', text: 'За этот период поездок нет. Выберите период больше.' }); put(box, top, pane('now', h('div', { id: 'caralerts' }), none()), pane('doc', knowPanel(know)), pane('insp', inspPanel(sc, dc)), pane('trips', none())); tabs(); drawCarAlerts(); return; }
   const redOpen = alerts.find((a) => a.car_id === sc.car_id && a.user_id === sc.user_id && a.lvl === 'red' && a.state !== 'done');
   const lv = LVL[redOpen ? 'urgent' : H.level];
   const report = async (mode, btn) => {
@@ -2076,16 +2117,19 @@ async function drawCar() {
   const lvl = h('select', { class: 'inp', 'aria-label': 'Итог', onchange: () => { verdictDirty = true; } }, [['ok', 'Всё в норме'], ['watch', 'Наблюдаем'], ['check', 'Ездить можно, показать мастеру'], ['urgent', 'Нужен мастер сейчас']].map(([k, t]) => h('option', { value: k, text: t, selected: k === (H.verdict?.level || (H.level === 'ok' ? 'ok' : 'check')) })));
   const ta = h('textarea', { class: 'inp', rows: 4, 'aria-label': 'Заключение', placeholder: 'Что нашли, что проверить, можно ли ездить. Это увидит клиент.', oninput: () => { verdictDirty = true; } }); ta.value = H.verdict?.text || '';
   const save = h('button', { class: 'pillb a', type: 'button', onclick: async () => { save.disabled = true; const { data: r, error: e } = await SB.functions.invoke('catalog', { body: { action: 'dverdict', car_id: sc.car_id, level: lvl.value, text: ta.value, by: me.name } }); save.disabled = false; if (e || !r?.ok) return toast('Не сохранилось'); verdictDirty = false; toast(ta.value.trim() ? 'Сохранено. Клиент увидит в приложении и отчёте' : 'Заключение убрано'); drawCar(); } }, 'Сохранить для клиента');
-  put(box, top, h('div', { id: 'caralerts' }),
+  put(box, top,
+    pane('now', h('div', { id: 'caralerts' }),
     h('section', { class: 'hero2', style: 'border-color:' + lv[2] }, h('i', { style: 'background:' + lv[2] }), h('div', {}, h('h2', { text: redOpen ? 'Нужен мастер сейчас' : H.title }), h('small', { text: (redOpen ? 'Не закрыта срочная тревога: ' + redOpen.title + '.' : H.text) + ' Поездок за период: ' + H.n + '.' }))),
     h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'pillb a', type: 'button', onclick: (e) => report('admin', e.currentTarget) }, 'Отчёт для мастера'), h('button', { class: 'pillb', type: 'button', onclick: (e) => report('client', e.currentTarget) }, 'Отчёт для клиента')),
-    h('section', { class: 'panel' }, h('h2', { text: 'Системы' }), h('div', { class: 'sysg' }, H.systems.map((s) => h('div', {}, h('i', { style: 'background:' + LVL[s.lvl][2] }), h('span', {}, h('b', { text: s.name }), h('small', { text: s.line || s.text })), chip(LVL[s.lvl][0], LVL[s.lvl][1]))))),
     H.findings.length || H.codes.length ? h('section', { class: 'panel' }, h('h2', { text: 'Что нашли и что проверить' }),
       H.codes.map((c) => h('details', { class: 'fd', open: c.sev === 'stop' }, h('summary', {}, chip(c.sevText, c.sev === 'stop' ? 'c-red' : c.sev === 'soon' ? 'c-yel' : ''), h('b', { text: ' ' + c.code + ' · ' + c.title + (c.pending ? ' (ожидающая)' : '') })), h('p', { text: c.drive }), ol('Возможные причины', c.causes), c.symptoms?.length ? h('p', { text: 'Как проявляется: ' + c.symptoms.join('; ') }) : null, h('small', { text: 'Видели в поездках: ' + c.trips }))),
-      H.findings.map((f) => h('details', { class: 'fd', open: true }, h('summary', {}, chip(LVL[f.lvl][0], LVL[f.lvl][1]), h('b', { text: ' ' + f.title })), f.why ? h('p', { text: f.why }) : null, ol('Возможные причины, от частой к редкой', f.causes), ol('Что проверить, от простого к сложному', f.checks), f.conf ? h('small', { text: 'Уверенность: ' + f.conf }) : null))) : h('section', { class: 'panel' }, h('b', { text: 'Отклонений не нашли' })),
-    inspPanel(sc, dc),
-    h('section', { class: 'panel' }, h('h2', { text: 'Заключение мастера' }), h('small', { style: 'color:var(--mut)', text: 'Причины выше видит только сотрудник. Клиент видит то, что вы напишете здесь.' }), lvl, ta, h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, save, H.verdict ? h('small', { style: 'color:var(--mut)', text: H.verdict.by + ' · ' + dt(H.verdict.at) }) : null)),
-    h('section', { class: 'panel' }, h('h2', { text: 'Поездки' }), H.trips.slice(0, 60).map((t) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:' + (t.flag ? 'var(--yel)' : 'var(--grn)') }), h('span', {}, h('b', { text: dt(t.at) }), h('small', { text: t.kind + ' · ' + t.min + ' мин · ' + (t.moved ? String(t.km).replace('.', ',') + ' км' : 'стояла') })), h('button', { class: 'pillb a', type: 'button', onclick: () => openTrip(sc, t) }, 'Графики'), h('button', { class: 'pillb', type: 'button', onclick: () => csv(t) }, 'Excel')))));
+      H.findings.map((f) => h('details', { class: 'fd', open: true }, h('summary', {}, chip(LVL[f.lvl][0], LVL[f.lvl][1]), h('b', { text: ' ' + f.title })), f.why ? h('p', { text: f.why }) : null, ol('Возможные причины, от частой к редкой', f.causes), ol('Что проверить, от простого к сложному', f.checks), f.conf ? h('small', { text: 'Уверенность: ' + f.conf }) : null))) : h('section', { class: 'panel' }, h('b', { text: 'Отклонений не нашли' }))),
+    pane('doc', knowPanel(know),
+    h('section', { class: 'panel' }, h('h2', { text: 'Системы' }), h('div', { class: 'sysg' }, H.systems.map((s) => h('div', {}, h('i', { style: 'background:' + LVL[s.lvl][2] }), h('span', {}, h('b', { text: s.name }), h('small', { text: s.line || s.text })), chip(LVL[s.lvl][0], LVL[s.lvl][1])))))),
+    pane('insp', inspPanel(sc, dc),
+    h('section', { class: 'panel' }, h('h2', { text: 'Заключение мастера' }), h('small', { style: 'color:var(--mut)', text: 'Причины выше видит только сотрудник. Клиент видит то, что вы напишете здесь.' }), lvl, ta, h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, save, H.verdict ? h('small', { style: 'color:var(--mut)', text: H.verdict.by + ' · ' + dt(H.verdict.at) }) : null))),
+    pane('trips', h('section', { class: 'panel' }, h('h2', { text: 'Поездки' }), H.trips.slice(0, 60).map((t) => h('div', { class: 'line', style: 'cursor:default' }, h('i', { style: 'background:' + (t.flag ? 'var(--yel)' : 'var(--grn)') }), h('span', {}, h('b', { text: dt(t.at) }), h('small', { text: t.kind + ' · ' + t.min + ' мин · ' + (t.moved ? String(t.km).replace('.', ',') + ' км' : 'стояла') })), h('button', { class: 'pillb a', type: 'button', onclick: () => openTrip(sc, t) }, 'Графики'), h('button', { class: 'pillb', type: 'button', onclick: () => csv(t) }, 'Excel'))))));
+  tabs();
   drawCarAlerts();
 }
 
