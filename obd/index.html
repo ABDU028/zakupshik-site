@@ -1,0 +1,95 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Проверка машины</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f1f4f5;color:#14201e;font:500 22px/1.4 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:20px}main{width:100%;max-width:620px;display:flex;flex-direction:column;gap:18px}h1{font-size:34px;line-height:1.2;margin:0}#t{min-height:60px;color:#44514e;white-space:pre-line}button{font:700 26px system-ui;padding:22px;border:0;border-radius:18px;color:#fff;background:#0f9470;width:100%}button.r{background:#d42a2a}button.g{background:#dfe5e8;color:#14201e}progress{width:100%;height:14px}[hidden]{display:none!important}</style></head><body><main>
+<h1 id="h"></h1><div id="t"></div><progress id="p" max="100" value="0" hidden></progress><button id="a"></button><button id="b" class="g" hidden></button><button id="s" class="r" hidden>Остановить</button></main>
+<script>window.ZKUI=(t)=>{document.getElementById('t').textContent=t}</script><script>// Машина через Chrome: ноутбук (или Android-планшет) → Vgate по Bluetooth. Ничего никуда не отправляет, всё лежит в этой вкладке.
+// Предохранитель тот же, что в приложении: только ЧТЕНИЕ, только CAN 500 кбит/с, без смены сеанса, без стирания, стоя на месте.
+(() => {
+  const SV = [0xfff0, 0xffe0, 0x18f0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+  const AT = /^AT(Z|I|E0|L0|S0|H[01]|AT1|RV|DPN|AR|SP[67]|CSM[01]|MA|CP[0-9A-F]{2}|CRA([0-9A-F]{3}|[0-9A-F]{8})?|SH([0-9A-F]{3}|[0-9A-F]{6})|FCSH[0-9A-F]{3,8}|FCSD300000|FCSM[01])$/;
+  const READ = ['01', '02', '03', '06', '07', '09', '0A', '18', '19', '1A', '21', '22'];
+  const BAD = /CAN ERROR|BUS ERROR|BUS BUSY|FB ERROR|ERR\d\d|LV RESET/i;
+  const guard = (c) => c === '' ? '' : /^AT/.test(c) ? (AT.test(c) ? '' : 'команда адаптера вне списка') : !/^([0-9A-F]{2})+$/.test(c) ? 'не команда' : READ.includes(c.slice(0, 2)) || c === '3E00' ? '' : 'запрещено: ' + c.slice(0, 2);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const z = window.zk = { on: false, name: '', fuse: '', log: [], busy: false, stop: false, out: null, guard };
+  let wr = null, rx = '', got = null, q = Promise.resolve(), last = 0, hdr = '', dev = null;
+  const say = (t) => { (window.ZKUI || ((x) => { box.textContent = x; }))(t); };
+  const one = async (cmd, ms) => {
+    if (!wr) return 'НЕТ СВЯЗИ';
+    const g = guard(cmd); if (g) return 'НЕЛЬЗЯ ' + g;
+    const car = cmd !== '' && !/^AT/.test(cmd); if (car && z.fuse) return 'СТОП ' + z.fuse;
+    if (car) { await wait(Math.max(0, 60 - (Date.now() - last))); last = Date.now(); }
+    rx = '';
+    const p = new Promise((res) => { const t = setTimeout(() => { got = null; res(rx || 'ТИШИНА'); }, ms); got = (s) => { clearTimeout(t); got = null; res(s); }; });
+    const d = new TextEncoder().encode(cmd + '\r');
+    try { await (wr.properties.write ? wr.writeValueWithResponse(d) : wr.writeValueWithoutResponse(d)); } catch (e) { return 'НЕ УШЛО ' + e.message; }
+    const r = (await p).replace(/>/g, '').replace(/[\r\n]+/g, '|').replace(/^\|+|\|+$/g, '');
+    if (car && BAD.test(r)) z.fuse = r + ' на ' + cmd;
+    z.log.push([Date.now(), hdr, cmd, r]); return r;
+  };
+  z.ask = (cmd, ms = 3000) => { const c = String(cmd).toUpperCase().replace(/\s/g, ''); const p = q.then(() => one(c, ms)); q = p.catch(() => {}); return p; };
+  z.to = async (tx, rxa) => { for (const c of ['ATSH' + tx, 'ATCRA' + rxa, 'ATFCSH' + tx, 'ATFCSD300000', 'ATFCSM1']) await z.ask(c, 1500); hdr = tx; };
+  z.speed = async () => { await z.to('7E0', '7E8'); const m = /410D([0-9A-F]{2})/.exec((await z.ask('010D')).replace(/[|\s]/g, '')); return m ? parseInt(m[1], 16) : null; };
+  async function start() {
+    z.fuse = ''; hdr = '';
+    if (!/ELM|v\d/i.test(await z.ask('ATZ', 5000))) return 'Адаптер не отвечает';
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATSP6']) await z.ask(c, 1500);
+    if (/OK/.test(await z.ask('ATCSM1', 1000))) { const h = await z.ask('ATMA', 400); await z.ask('', 1500); if (BAD.test(h)) { z.fuse = 'шина не 500: ' + h.slice(0, 60); return 'Шина на другой скорости. Остановился.'; } }
+    z.volt = await z.ask('ATRV'); const r = await z.ask('0100', 6000);
+    if (!/4100/.test(r.replace(/[|\s]/g, ''))) return z.fuse ? 'Ошибка шины. Остановился.' : 'Адаптер есть, машина молчит. Включите зажигание.';
+    return '';
+  }
+  z.start = start;
+  z.connect = async () => {
+    try {
+      dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
+      say('Подключаюсь…'); dev.addEventListener('gattserverdisconnected', () => { z.on = false; wr = null; got?.(''); say('Связь пропала'); });
+      const g = await dev.gatt.connect(); let nt = null, w = null;
+      for (const s of await g.getPrimaryServices()) { const ch = await s.getCharacteristics(); const n = ch.find((c) => c.properties.notify || c.properties.indicate), k = ch.find((c) => c.properties.write || c.properties.writeWithoutResponse); if (n && k) { nt = n; w = k; break; } }
+      if (!w) { say('Это не тот адаптер'); return; }
+      nt.addEventListener('characteristicvaluechanged', (e) => { rx += new TextDecoder().decode(e.target.value); if (rx.includes('>')) { const r = rx; rx = ''; got?.(r); } });
+      await nt.startNotifications(); wr = w; z.name = dev.name || ''; z.err = await start(); z.on = !z.err; say(z.err || 'Готово: ' + z.name + ', ' + z.volt);
+    } catch (e) { z.err = e.message; say('Не вышло: ' + e.message); }
+  };
+  // plan: [[адрес, ответный адрес, [команды]], …]. Идёт сам, результат в zk.out; перед каждым блоком проверяем, что машина стоит
+  z.run = async (plan) => {
+    if (z.busy) return 'занят'; z.busy = true; z.stop = false; z.out = {}; let n = 0;
+    try { for (const [tx, r, cmds] of plan) {
+      const v = await z.speed(); if (v !== 0) { z.out.стоп = v ? 'машина едет' : 'не вижу скорость'; break; }
+      await z.to(tx, r); const o = z.out[tx] = {}; let quiet = 0;
+      for (const c of cmds) { if (z.stop || z.fuse || !wr) break; const a = o[c] = await z.ask(c, 3500); say('Читаю ' + tx + ': ' + ++n); if (/NO DATA|ТИШИНА/.test(a)) { if (++quiet >= 2 && Object.values(o).every((x) => /NO DATA|ТИШИНА/.test(x))) break; } }
+      if (z.stop || z.fuse || !wr) break;
+    } } finally { z.busy = false; say(z.fuse ? 'Остановился: ' + z.fuse : 'Прочитал'); }
+    return 'ок';
+  };
+  let box = null; if (window.ZKUI) return;
+  document.getElementById('zkbox')?.remove();
+  const el = document.createElement('div'); el.id = 'zkbox'; el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#f1f4f5;color:#14201e;font:600 28px system-ui;display:flex;flex-direction:column;gap:24px;align-items:center;justify-content:center;text-align:center;padding:24px';
+  const mk = (t, c, f) => { const b = document.createElement('button'); b.textContent = t; b.style.cssText = 'font:700 30px system-ui;padding:22px 44px;border:0;border-radius:18px;color:#fff;background:' + c; b.onclick = f; return b; };
+  box = document.createElement('div'); el.append(box, mk('Подключить', '#0f9470', z.connect), mk('Стоп', '#d42a2a', () => { z.stop = true; })); document.body.append(el);
+  say(navigator.bluetooth ? 'Нажмите «Подключить» и выберите адаптер' : 'Этот браузер не умеет Bluetooth');
+  navigator.bluetooth?.getAvailability?.().then((a) => { if (!a) say('Включите Bluetooth на ноутбуке'); });
+})();
+</script><script>
+const $=(i)=>document.getElementById(i),H=(n)=>n.toString(16).toUpperCase().padStart(2,'0');let good=[];
+const show=(h,t,a,f,b,g)=>{$('h').textContent=h;$('t').textContent=t;$('a').hidden=!a;$('a').textContent=a||'';$('a').onclick=f;$('b').hidden=!b;$('b').textContent=b||'';$('b').onclick=g||null;$('s').hidden=true;$('p').hidden=true};
+const work=(h)=>{$('h').textContent=h;$('a').hidden=$('b').hidden=true;$('s').hidden=$('p').hidden=false;$('p').value=0};
+$('s').onclick=()=>{zk.stop=true};
+const mark=(x)=>zk.log.push([Date.now(),'','#',x]);
+const L21=[];for(let i=0;i<=0x30;i++)L21.push('21'+H(i));L21.push('21A0','21B3');const L22=[];for(let i=0;i<=0x30;i++)L22.push('22E0'+H(i));L22.push('2221A0');for(const x of['01','02','04','05','06','07','13','27'])L22.push('22ED'+x);
+const B=(tx,rx,c)=>[tx,rx,['3E00','1902FF','1800FF00',...c]];
+const PLAN=[['7E0','7E8',['0100','0120','0140','0160','0101','03','07','0A','1902FF',...L21,...L22]],['7E1','7E9',['1902FF','1800FF00','21A0','21A1','2201A0','2201A4','2201A5']],B('7D1','7D9',['2101','220104','224000','22C101']),B('7D4','7DC',['2101','220101']),B('7C6','7CE',['22B002']),B('7A0','7A8',['22B008','22B009','22B00C','22C002','22C00B','22C00C','22C00D','22C00E','22C00F']),B('7D6','7DE',['2106'])];
+const total=PLAN.reduce((s,x)=>s+x[2].length,0);
+const fail=()=>zk.fuse?'Ошибка связи с машиной, остановился сам. Сохраните файл и заглушите машину.':!zk.on?'Связь с адаптером пропала. Сохраните файл.':zk.out&&zk.out['стоп']?'Остановился: '+zk.out['стоп']+'.':'Остановлено.';
+const ok=()=>zk.on&&!zk.fuse&&!zk.stop&&!(zk.out&&zk.out['стоп']);
+async function connect(){if(!navigator.bluetooth){$('t').textContent='Откройте эту страницу в Chrome на Android.';return}$('a').hidden=true;await zk.connect();$('a').hidden=false;if(zk.on){navigator.wakeLock?.request('screen').catch(()=>{});first()}else $('t').textContent=(zk.err||'Не подключился')+'\nПопробуйте ещё раз.'}
+function first(){show('Шаг 1 из 2','Адаптер на связи: '+zk.name+', '+zk.volt+'\n\nЗажигание включено, мотор заглушен, машина стоит. Займёт несколько минут.','Читать машину',async()=>{work('Читаю машину');mark('зажигание');const n0=zk.log.length,tm=setInterval(()=>{$('p').value=Math.min(100,(zk.log.length-n0)/(total+55)*100)},400);await zk.run(PLAN);clearInterval(tm);good=zk.log.filter((x)=>x[1]==='7E0'&&/^(21|22)/.test(x[2])&&x[3].replace(/[|\s]/g,'').includes((x[2][1]==='1'?'61':'62')+x[2].slice(2))).map((x)=>x[2]);good=[...new Set(good)];save();ok()?second():done(fail())},'Сохранить файл',share)}
+function second(){show('Шаг 2 из 2','Первый шаг готов.\n\nТеперь заведите мотор. Селектор в P, ручник затянут, на улице или в проветриваемом месте. Потом нажмите кнопку.','Мотор работает, продолжить',async()=>{if(zk.on){const e=await zk.start();if(e){$('t').textContent=e+'\nНажмите ещё раз.';return}}else{await zk.connect();if(!zk.on){$('t').textContent=(zk.err||'Адаптер не подключился')+'\nНажмите ещё раз и выберите адаптер.';return}}const f=['010C','0104','0111','010B','010E','0106','0107','0105','010F'];for(const[name,txt,rounds]of[['холостые','Ничего не нажимайте',4],['2000 оборотов','Нажмите газ и держите около 2000 оборотов',4],['отпустил','Отпустите газ',2]]){work(txt);mark(name);ZKUI(name==='2000 оборотов'?'Начну через 5 секунд':'');if(name!=='холостые')await new Promise((r)=>setTimeout(r,5000));if(zk.stop)break;for(let i=0;i<rounds;i++){await zk.run([['7E0','7E8',[...f,...good,'010C']],['7E1','7E9',['21A0','21A1','2201A0','2201A4','2201A5']]]);$('p').value=(i+1)/rounds*100;if(!ok())break}if(!ok())break}save();done(ok()?'Всё прочитал. Отпустите газ, мотор можно глушить.':fail()+' Отпустите газ.')},'Закончить без мотора',()=>done('Первый шаг сохранён.'))}
+function done(t){show('Готово',t+'\n\nОтправьте файл в чат с Claude.','Отправить файл',share,'Скачать файл',down)}
+const text=()=>JSON.stringify({v:1,at:new Date().toISOString(),name:zk.name,volt:zk.volt,fuse:zk.fuse,good,log:zk.log});
+const save=()=>{try{localStorage.setItem('zkscan',text())}catch{}};
+const file=()=>new File([zk.log.length?text():localStorage.getItem('zkscan')||'{}'],'soul.txt',{type:'text/plain'});
+function down(){const u=URL.createObjectURL(file()),l=document.createElement('a');l.href=u;l.download='soul.txt';document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),9000)}
+async function share(){const f=file();if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}down()}
+let old=null;try{old=localStorage.getItem('zkscan')}catch{}
+show('Проверка машины','Закройте Закупщик на телефоне полностью.\nАдаптер в разъёме, зажигание включено, мотор заглушен, машина стоит.\n\nТолько чтение: ничего не стираем и не меняем.','Подключить адаптер',connect,old?'Прошлый файл':'',share);
+</script></body></html>
