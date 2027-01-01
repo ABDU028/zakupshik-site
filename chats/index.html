@@ -1881,6 +1881,14 @@ async function loadAlerts() {
   if (view === 'cars') { drawAlertBar(); if (!verdictDirty) loadCars(true); }
 }
 function openCar(car_id, user_id) { carSel = { car_id, user_id }; carQ = ''; goTo('cars'); }
+// «Решено»: спрашиваем, что сделали. Из ответов растёт база ремонтов, сервер сам проверит по следующим поездкам, помогло ли
+function sheetFix(a) {
+  const t = h('textarea', { class: 'inp', rows: '3', maxlength: '300', 'aria-label': 'Что сделали', placeholder: 'Например: заменили клапан выпускного вала' });
+  sheet('Что сделали с машиной?', [h('p', { text: a.title }), t, h('small', { text: 'Запомним для похожих машин. Помогло или нет, Доктор увидит по следующим поездкам.' })], (close) => [
+    h('button', { class: 'pillb g', type: 'button', onclick: async (e) => { if (t.value.trim().length < 3) { t.focus(); return; } e.target.disabled = true; const { error } = await SB.rpc('obd_fix_add', { u: a.user_id, c: a.car_id, k: a.key, w: t.value.trim() }); if (error) { e.target.disabled = false; toast('Не сохранилось. Попробуйте ещё раз'); return; } close(); await setAlert(a, 'done'); } }, 'Записать и закрыть'),
+    h('button', { class: 'pillb', type: 'button', onclick: async () => { close(); await setAlert(a, 'done'); } }, 'Ничего не делали')]);
+  t.focus();
+}
 async function setAlert(a, state) {
   const { error } = await SB.from('obd_alerts').update({ state, by_name: me.name, state_at: new Date().toISOString() }).eq('user_id', a.user_id).eq('car_id', a.car_id).eq('key', a.key);
   if (error) { toast('Не сохранилось. Попробуйте ещё раз'); return; }
@@ -1910,7 +1918,7 @@ async function loadCars(quiet, more) {
 function drawCarAlerts() {
   const el = $('#caralerts'); if (!el || !carSel) return; const mine = alerts.filter((a) => a.car_id === carSel.car_id && a.user_id === carSel.user_id);
   put(el, mine.map((a) => h('div', { class: 'al ' + a.lvl }, h('div', { style: 'flex:1;min-width:180px' }, h('b', { text: a.title + (a.info ? ': ' + a.info.t : '') }), h('small', { text: a.why }), a.info?.causes?.length ? h('p', { style: 'margin:6px 0' }, h('b', { style: 'display:inline', text: 'Похоже на: ' }), a.info.causes.slice(0, 3).join('; ') + '.') : null, a.info ? h('small', { text: 'Это предварительно, по базе ошибок. Точно скажет проверка.' }) : null, h('small', { text: 'Впервые ' + dt(a.first_at) + (a.n > 1 ? ' · в поездках: ' + a.n : '') + (a.state === 'taken' ? ' · в работе: ' + (a.by_name || '') : '') })),
-    a.state === 'new' ? h('button', { class: 'pillb', type: 'button', onclick: () => setAlert(a, 'taken') }, 'Взять в работу') : null, h('button', { class: 'pillb g', type: 'button', onclick: () => setAlert(a, 'done') }, 'Решено'))));
+    a.state === 'new' ? h('button', { class: 'pillb', type: 'button', onclick: () => setAlert(a, 'taken') }, 'Взять в работу') : null, h('button', { class: 'pillb g', type: 'button', onclick: () => sheetFix(a) }, 'Решено'))));
 }
 /* Осмотр: мастер отмечает узлы — они загораются у клиента на главной */
 const CAR_PARTS = [['engine', 'Двигатель'], ['gearbox', 'Коробка'], ['brake', 'Тормоза'], ['susp', 'Ходовая'], ['cool', 'Охлаждение'], ['batt', 'Аккумулятор'], ['exh', 'Выхлоп'], ['fuel', 'Топливная система']];
