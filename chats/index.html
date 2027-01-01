@@ -1913,7 +1913,7 @@ function drawCarTabs() {
 }
 function renderCars() {
   const search = h('input', { id: 'carsearch', class: 'search', type: 'search', placeholder: 'Поиск: имя, телефон, машина, VIN', 'aria-label': 'Поиск машины', value: carQ, oninput: debounce((e) => { carQ = e.target.value.trim(); drawCarTabs(); loadCars(); }, 300) });
-  page('cars', 'Машины', 'Здоровье, жалобы и тревоги по всем машинам с адаптером', null, h('div', { id: 'cartabs', class: 'ctabs', role: 'group', 'aria-label': 'Какие машины показать' }),
+  page('cars', 'Машины', 'Здоровье, жалобы и тревоги по всем машинам с адаптером', h('button', { class: 'pillb', type: 'button', onclick: weekSheet }, 'Сводка за неделю'), h('div', { id: 'cartabs', class: 'ctabs', role: 'group', 'aria-label': 'Какие машины показать' }),
     h('div', { class: 'md' + (carSel ? ' open' : '') , id: 'md' }, h('section', { class: 'mdl' }, search, h('div', { id: 'carlist', class: 'mdrows' }, loading())), h('section', { class: 'mdd', id: 'cardetail' })));
   drawCarTabs(); loadCars(); drawCar();
 }
@@ -1941,6 +1941,22 @@ function sheetSay(sc) {
 async function quietCar(sc) {
   const { error } = await SB.rpc('obd_quiet_add', { u: sc.user_id, c: sc.car_id }); if (error) return toast('Не сохранилось. Попробуйте ещё раз');
   toast('Убрали из «Уснули». Если две недели не будет данных, вернётся'); carSel = null; drawCar(); loadCars(true);
+}
+// «Сводка за неделю»: то, что Доктор сам нашёл/закрыл/записал за 7 дней — не открывая каждую машину
+function weekRow(car, name, phone, title, sub) {
+  return h('div', { class: 'line', style: 'cursor:default' }, h('span', {}, h('b', { text: car || 'Машина' }), h('small', { text: name + (phone ? ' · ' + phone : '') }), h('small', { text: title }), sub ? h('small', { style: 'color:var(--mut)', text: sub }) : null));
+}
+async function weekSheet() {
+  const shade = sheet('Сводка за неделю', [h('div', { class: 'skel' }, h('i'), h('i'))], (close) => [h('button', { class: 'pillb', type: 'button', onclick: close }, 'Закрыть')]);
+  const { data, error } = await SB.rpc('obd_week_summary', { town: city || '' });
+  const body = shade.querySelector('.sh-b'); if (!body) return;
+  if (error) { put(body, failBox(weekSheet)); return; }
+  const sec = (title, empty, rows) => h('div', {}, h('h3', { text: title + ' · ' + rows.length }), rows.length ? rows : h('small', { style: 'color:var(--mut)', text: empty }));
+  put(body,
+    sec('Ухудшилось', 'Новых ухудшений нет', data.worsened.map((x) => weekRow(x.car, x.name, x.phone, x.title, x.why + ' · ' + dt(x.at)))),
+    sec('Пожаловались', 'Жалоб не было', data.say.map((x) => weekRow(x.car, x.name, x.phone, x.title, dt(x.at)))),
+    sec('Починили', 'Починок не было', data.fixed.map((x) => weekRow(x.car, x.name, '', x.title, (x.by_name || '') + ' · ' + dt(x.at)))),
+    sec('Молчат', 'Все на связи', data.silent.map((x) => weekRow(x.car, x.name, x.phone, 'Нет данных ' + x.days + ' дн.' + (x.new ? ' · впервые на этой неделе' : '')))));
 }
 // вкладка «Доктор»: что сервер уже выучил про эту машину
 function knowPanel(k) {
