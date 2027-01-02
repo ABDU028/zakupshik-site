@@ -1,6 +1,6 @@
 {
-  "name": "Закупщик · Панель",
-  "short_name": "Закупщик",
+  "name": "Motordoc · Панель",
+  "short_name": "Motordoc",
   "description": "Панель менеджера: чаты с клиентами, КП, заказы",
   "start_url": "./",
   "scope": "./",
