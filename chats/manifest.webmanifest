@@ -1,6 +1,6 @@
 {
-  "name": "Motordoc · Панель",
-  "short_name": "Motordoc",
+  "name": "MotorDoc · Панель",
+  "short_name": "MotorDoc",
   "description": "Панель менеджера: чаты с клиентами, КП, заказы",
   "start_url": "./",
   "scope": "./",

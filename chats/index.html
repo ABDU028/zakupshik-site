@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Motordoc · Админка</title>
+<title>MotorDoc · Админка</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#111827">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Motordoc">
+<meta name="apple-mobile-web-app-title" content="MotorDoc">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -479,7 +479,7 @@ function showGate(err) {
     if (error) { e.textContent = 'Неверная почта или пароль.'; return; }
     if (!(await checkSession(data.session))) { e.textContent = 'У этого аккаунта нет доступа к панели.'; return; }
     g.remove(); start();
-  } }, h('b', { style: 'font-size:22px', text: 'Motordoc · Админка' }), em, pw, e, h('button', { class: 'bigb', type: 'submit' }, 'Войти')));
+  } }, h('b', { style: 'font-size:22px', text: 'MotorDoc · Админка' }), em, pw, e, h('button', { class: 'bigb', type: 'submit' }, 'Войти')));
   document.body.append(g);
 }
 
@@ -593,7 +593,7 @@ function detectNews() {
 function render() {
   const app = $('#app');
   if (me && !isAdmin() && me.city) city = me.city;
-  if (!app.firstChild) app.append(rail(), h('section', { class: 'list', id: 'list' }), h('main', { class: 'chat', id: 'chat' }), h('aside', { class: 'info', id: 'info', 'aria-label': 'Данные заявки' }), h('div', { class: 'mtop' }, h('button', { type: 'button', 'aria-label': 'Меню', onclick: () => navOpen(true) }, ic('menu', 24)), h('span', { id: 'mttl', text: 'Motordoc' }), h('span', { id: 'mcnt' })), h('button', { class: 'scrim', type: 'button', 'aria-label': 'Закрыть меню', onclick: () => navOpen(false) }));
+  if (!app.firstChild) app.append(rail(), h('section', { class: 'list', id: 'list' }), h('main', { class: 'chat', id: 'chat' }), h('aside', { class: 'info', id: 'info', 'aria-label': 'Данные заявки' }), h('div', { class: 'mtop' }, h('button', { type: 'button', 'aria-label': 'Меню', onclick: () => navOpen(true) }, ic('menu', 24)), h('span', { id: 'mttl', text: 'MotorDoc' }), h('span', { id: 'mcnt' })), h('button', { class: 'scrim', type: 'button', 'aria-label': 'Закрыть меню', onclick: () => navOpen(false) }));
   app.classList.toggle('open', !!sel && view === 'chats'); app.classList.toggle('full', view !== 'chats');
   updateRail();
   if (view === 'board') { renderBoard(); return; }
@@ -618,7 +618,7 @@ function rail() {
   const cities = ['Алматы', 'Астана'];
   const citySel = isAdmin() ? h('select', { 'aria-label': 'Город', onchange: (e) => { city = e.target.value; try { localStorage.setItem('zk-city', city); } catch { /* */ } render(); } },
     h('option', { value: '', text: 'Все города', selected: !city }), ...cities.map((c) => h('option', { value: c, text: c, selected: city === c }))) : h('div', { class: 'who', text: 'Город: ' + (city || 'все') });
-  return h('nav', { class: 'rail', 'aria-label': 'Разделы' }, h('span', { class: 'logo', text: 'Motordoc' }), citySel,
+  return h('nav', { class: 'rail', 'aria-label': 'Разделы' }, h('span', { class: 'logo', text: 'MotorDoc' }), citySel,
     b('home', 'home', 'Обзор'), b('today', 'today', 'Сегодня сделать'),
     h('div', { class: 'grp', text: 'Заявки' }),
     b('chats', 'box', 'В наличии', 'stock'), b('chats', 'globe', 'Под заказ', 'order'), b('chats', 'help', 'Поддержка', 'support'),
@@ -642,8 +642,8 @@ function updateRail() {
   const dEl = railEls.cars; if (dEl) { dEl.querySelector('.badge')?.remove(); if (alertsNew) dEl.append(h('span', { class: 'badge', text: String(alertsNew) })); }
   const sEl = railEls.subs, sN = subsHot().length; if (sEl) { sEl.querySelector('.badge')?.remove(); if (sN) sEl.append(h('span', { class: 'badge', text: String(sN) })); }
   const n = all.filter((r) => inCity(r) && (needsReply(r) || unread(r) > 0)).length;
-  const mt = $('#mttl'); if (mt) { mt.textContent = (railEls[view === 'chats' ? queue : view]?.querySelector('span')?.textContent) || 'Motordoc'; put($('#mcnt'), n + alertsNew ? h('span', { class: 'cnt red', text: String(n + alertsNew) }) : null); }
-  document.title = (n ? '(' + n + ') ' : '') + 'Motordoc · Админка';
+  const mt = $('#mttl'); if (mt) { mt.textContent = (railEls[view === 'chats' ? queue : view]?.querySelector('span')?.textContent) || 'MotorDoc'; put($('#mcnt'), n + alertsNew ? h('span', { class: 'cnt red', text: String(n + alertsNew) }) : null); }
+  document.title = (n ? '(' + n + ') ' : '') + 'MotorDoc · Админка';
 }
 const isAdmin = () => me?.role === 'admin';
 const isMine = (r) => r.assignee?.id === me.id;
